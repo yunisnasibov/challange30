@@ -1,0 +1,1 @@
+"""Qt arayüz bileşenleri."""

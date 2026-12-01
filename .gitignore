@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.venv/
+build/
+dist/
+work/
+kontrol-*
+derleme-sonuc.txt
+olcum-sonuc.txt
+.sessiz
+*.pyc
+*.sqlite3*
+*.log
+github-sonuc.txt
+*.bundle
