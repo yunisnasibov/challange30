@@ -2,9 +2,23 @@
 
 Windows 11 için Türkçe, çevrimdışı çalışan 30 günlük hedef takip uygulaması. Süre, sayfa, adet ve tamamlandı kutusu hedeflerini; odak zamanlayıcısını, çalışma günlerini, geçmiş kayıtları ve raporları aynı masaüstü arayüzünde yönetir. Çalışma verileri yerel SQLite dosyasında tutulur; uygulamanın kullanımı hesap veya internet bağlantısı gerektirmez.
 
-## Windows'ta çalıştırma
+## İndir ve kullan
 
-Güncel sürüm **1.3.0**'dır. Bu kaynak klasöründe `kontrol.cmd` bütün testleri çalıştırıp ekran görüntülerini alır; `derle.cmd` testlerden sonra Windows uygulamasını `dist\Challenge30\Challenge30.exe` olarak üretir. İkisi de çift tıklanarak çalışır. **`Challenge30` klasörünü, içindeki `_internal` klasörüyle birlikte taşıyın veya dağıtın.** Tek başına `.exe` yeterli değildir. Bu paket bir klasör dağıtımıdır; kurulum sihirbazı ve kod imzası içermez. Kısayol oluşturabilirsiniz. Otomatik başlangıcı açmadan önce uygulama klasörünü kalıcı konumuna yerleştirin.
+Python ya da başka bir şey kurman gerekmez. Windows 11'de denendi; 64 bit Windows 10'da da çalışması beklenir.
+
+1. **[Challenge30-Windows.zip](https://github.com/yunisnasibov/challange30/releases/latest/download/Challenge30-Windows.zip)** dosyasını indir.
+2. ZIP'e sağ tıkla → **Tümünü ayıkla**. Çıkan `Challenge30` klasörünü kalıcı bir yere koy (örneğin Belgeler). İçindeki `_internal` klasörü uygulamanın parçasıdır; `Challenge30.exe`'yi ondan ayırma.
+3. `Challenge30.exe`'ye çift tıkla. Uygulama imzasız olduğu için Windows ilk seferde **"Windows bilgisayarınızı korudu"** diyebilir: **Ek bilgi → Yine de çalıştır**.
+4. Masaüstü kısayolu için: `Challenge30.exe`'ye sağ tıkla → **Diğer seçenekleri göster → Gönder → Masaüstü (kısayol oluştur)**.
+5. İlk açılışta dört örnek hedef gelir (Trading, Kodlama, İngilizce, Kitap Okuma). **Hedefler** sayfasından bunları kendine göre düzenleyebilir ya da arşivleyebilirsin. Tamamen boş başlamak istersen **Ayarlar → Her Şeyi Sıfırla**'yı kullan. Yeni hedefleri **+ Hedef Ekle** ile eklersin: süre, sayfa, adet ya da "yapıldı" kutusu.
+
+Verilerin yalnızca kendi bilgisayarında, `%LOCALAPPDATA%\Challenge30` klasöründe durur; kimseyle paylaşılmaz. Ayarlar sayfasından yedek alabilir ve CSV olarak dışa aktarabilirsin.
+
+**Güncellemek için:** uygulamayı sağ alttaki tepsi simgesinden **Tamamen Kapat**, yeni ZIP'i aynı klasörün üzerine ayıkla (dosyaların üzerine yaz). Hedeflerin ve kayıtların silinmez.
+
+## Kaynak koddan derleme
+
+Güncel sürüm **1.5.1**'dir. Bu kaynak klasöründe `kontrol.cmd` bütün testleri çalıştırıp ekran görüntülerini alır; `derle.cmd` testlerden sonra Windows uygulamasını `dist\Challenge30\Challenge30.exe` olarak üretir, `%LOCALAPPDATA%\Programs\Challenge30` klasörüne kurar ve masaüstüne kısayol koyar. İkisi de çift tıklanarak çalışır; ilk seferde 64 bit Python 3.12 (python.org, `py` başlatıcısıyla) ve internet bağlantısı gerekir. **`Challenge30` klasörünü, içindeki `_internal` klasörüyle birlikte taşıyın veya dağıtın.** Tek başına `.exe` yeterli değildir. Bu paket bir klasör dağıtımıdır; kurulum sihirbazı ve kod imzası içermez. Kısayol oluşturabilirsiniz. Otomatik başlangıcı açmadan önce uygulama klasörünü kalıcı konumuna yerleştirin.
 
 Önceki sürümün verileri aynı `%LOCALAPPDATA%\Challenge30` klasöründen okunur. Sürüm 1.3.0 mevcut veritabanını sıfırlamaz ve eski sıfır süreli kayıtları temizlemez. Yeni boş oturumlar kaydedilmez; pozitif, bir saniyeden kısa çalışma korunur. Güncelleme öncesinde eski uygulamayı tepsi menüsündeki **Tamamen Kapat** ile kapatın.
 

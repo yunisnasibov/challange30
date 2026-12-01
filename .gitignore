@@ -13,3 +13,8 @@ olcum-sonuc.txt
 *.log
 github-sonuc.txt
 *.bundle
+github-gonder.cmd
+yayinla.cmd
+yayinla.ps1
+yayinla-sonuc.txt
+*.zip

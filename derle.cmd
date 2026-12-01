@@ -25,7 +25,9 @@ if errorlevel 1 goto failed
 echo SMOKE_EXIT=%ERRORLEVEL% >> "%LOG%"
 if errorlevel 1 goto failed
 copy /y README.md "dist\Challenge30\" > nul
-set "TARGET=%USERPROFILE%\Documents\Codex\Challenge30"
+rem Daha once Belgeler\Codex altina kurulduysa orada guncellenir; yoksa standart kullanici program klasorune kurulur.
+set "TARGET=%LOCALAPPDATA%\Programs\Challenge30"
+if exist "%USERPROFILE%\Documents\Codex\Challenge30\Challenge30.exe" set "TARGET=%USERPROFILE%\Documents\Codex\Challenge30"
 echo Yeni surum kuruluyor: %TARGET%
 tasklist /FI "IMAGENAME eq Challenge30.exe" 2>nul | find /I "Challenge30.exe" > nul
 if errorlevel 1 goto install
@@ -37,9 +39,10 @@ timeout /t 3 /nobreak > nul
 robocopy "dist\Challenge30" "%TARGET%" /MIR /R:3 /W:2 /NFL /NDL /NJH /NP >> "%LOG%" 2>&1
 if errorlevel 8 goto failed
 echo INSTALLED=%TARGET% >> "%LOG%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $p=Join-Path $d 'Challenge30.lnk'; if (-not (Test-Path $p)) { $s=(New-Object -ComObject WScript.Shell).CreateShortcut($p); $s.TargetPath=$env:TARGET+'\Challenge30.exe'; $s.WorkingDirectory=$env:TARGET; $s.Save(); 'SHORTCUT_CREATED' } else { 'SHORTCUT_EXISTS' }" >> "%LOG%" 2>&1
 echo BASARILI >> "%LOG%"
 echo.
-echo Hazir: masaustundeki Challenge30 kisayolu yeni surumu acar.
+echo Hazir: masaustundeki Challenge30 kisayolu uygulamayi acar.
 if not exist "%~dp0.sessiz" pause
 exit /b 0
 :failed
