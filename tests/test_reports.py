@@ -194,6 +194,9 @@ def test_previous_period_has_equivalent_inclusive_span(repo):
     (date(2026, 1, 3), date(2026, 2, 7)),
 ])
 def test_daily_weekly_monthly_yearly_and_custom_ranges(repo, start, end):
+    # Örnek hedefler gerçek bugünde başlar; aralık o güne denk gelirse sonucu bozmasın.
+    for seeded in repo.list_challenges(True):
+        repo.delete_challenge(seeded["id"])
     cid = challenge(repo, target=60)
     repo.add_entry(cid, date(2026, 1, 5), 60)
     report = stats_on(repo, date(2026, 12, 31)).report(start, end)

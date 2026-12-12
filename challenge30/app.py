@@ -109,6 +109,8 @@ def main(argv=None):
             repo=Repository(database_path); repo.save_timer_state(None)
             info(None,'Veriler Kurtarıldı',f'Yedek geri yüklendi. Özgün dosyaların kopyası:\n{rescue}')
         startup_maintenance(repo)
+        from .upgrades import apply_plan_rule
+        apply_plan_rule(repo)
         from .ui.main_window import MainWindow
         window=MainWindow(repo,args.tray);fit_to_screen(window)
         if not args.tray or args.smoke_test or not QSystemTrayIcon.isSystemTrayAvailable():window.show()

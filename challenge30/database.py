@@ -268,6 +268,15 @@ class Repository:
         return period_id
 
     def edit_challenge(self, challenge_id: int, **fields: Any) -> None:
+        """Change a goal. Name and colour simply change.
+
+        Without ``effective_date`` a new daily amount or a new set of working days
+        applies to the whole current 30-day period (and any later one): every
+        week, month and year figure is then computed as if the goal had always
+        been planned that way. Finished periods keep their own plan. With an
+        ``effective_date`` the change starts on that day instead; the window uses
+        that for a new unit, since earlier records were measured in the old one.
+        """
         from .domain import WorkdayService
         allowed = {"name", "unit", "target", "color", "weekdays", "effective_date"}
         if set(fields) - allowed:
@@ -284,11 +293,13 @@ class Repository:
                               (str(updated["name"]).strip(), updated["unit"], target, updated["color"], challenge_id))
             if not {"unit", "target", "weekdays"}.intersection(fields):
                 return
-            effective = as_date(fields.get("effective_date", WorkdayService(self).logical_day(datetime.now())))
+            whole = "effective_date" not in fields
+            today = WorkdayService(self).logical_day(datetime.now())
+            effective = today if whole else as_date(fields["effective_date"])
             for period in self.periods(challenge_id):
                 if as_date(period["end_date"]) < effective:
                     continue
-                start = max(effective, as_date(period["start_date"]))
+                start = as_date(period["start_date"]) if whole else max(effective, as_date(period["start_date"]))
                 days = _weekdays(fields["weekdays"]) if "weekdays" in fields else period["weekdays"]
                 # Target and unit retain their date-specific value when only the schedule changes.
                 goals = self.conn.execute("SELECT * FROM daily_goals WHERE period_id=? AND work_date>=?",
@@ -298,14 +309,77 @@ class Repository:
                     goal_target = target if {"target", "unit"}.intersection(fields) else goal["target"]
                     goal_unit = updated["unit"] if "unit" in fields else goal["unit"]
                     rest = int(goal_date.weekday() not in days) if "weekdays" in fields else goal["rest"]
-                    if (goal_target, goal_unit, rest) != (goal["target"], goal["unit"], goal["rest"]):
+                    if not whole and (goal_target, goal_unit, rest) != (goal["target"], goal["unit"], goal["rest"]):
                         self._editable(goal_date)
                     self.conn.execute("UPDATE daily_goals SET target=?,unit=?,rest=? WHERE challenge_id=? AND work_date=?",
                                       (goal_target, goal_unit, rest, challenge_id, goal["work_date"]))
+                if whole:
+                    # Plan bütün döneme uygulandı: önceki ara sürümler artık geçerli değil.
+                    self.conn.execute("DELETE FROM goal_versions WHERE period_id=?", (period["id"],))
                 self.conn.execute("INSERT INTO goal_versions(period_id,effective_date,target,unit,weekdays) VALUES(?,?,?,?,?)",
                                   (period["id"], start.isoformat(), target, updated["unit"], json.dumps(days)))
                 if "weekdays" in fields:
                     self.conn.execute("UPDATE periods SET weekdays=? WHERE id=?", (json.dumps(days), period["id"]))
+
+    def apply_plans_to_whole_periods(self, today: date | str) -> int:
+        """One-time move to the rule "a plan change covers the whole period".
+
+        Before 1.6 a change of daily amount or working days started on the day
+        it was made. For every period still running on ``today`` the latest plan
+        is applied to all of its days (days kept in another unit keep their own
+        amount). Finished periods are left as they were. Returns the number of
+        periods rewritten.
+        """
+        day = as_date(today).isoformat()
+        changed = 0
+        with self.transaction():
+            periods = self.conn.execute("SELECT * FROM periods WHERE end_date>=? AND start_date<=?", (day, day)).fetchall()
+            for period in periods:
+                versions = self.conn.execute("SELECT * FROM goal_versions WHERE period_id=? ORDER BY effective_date,id",
+                                             (period["id"],)).fetchall()
+                if len(versions) < 2:
+                    continue
+                latest = versions[-1]
+                days = _weekdays(json.loads(latest["weekdays"]))
+                for goal in self.conn.execute("SELECT * FROM daily_goals WHERE period_id=?", (period["id"],)).fetchall():
+                    same_unit = goal["unit"] == latest["unit"]
+                    self.conn.execute("UPDATE daily_goals SET target=?,rest=? WHERE challenge_id=? AND work_date=?",
+                                      (latest["target"] if same_unit else goal["target"],
+                                       int(as_date(goal["work_date"]).weekday() not in days),
+                                       goal["challenge_id"], goal["work_date"]))
+                self.conn.execute("DELETE FROM goal_versions WHERE period_id=?", (period["id"],))
+                self.conn.execute("INSERT INTO goal_versions(period_id,effective_date,target,unit,weekdays) VALUES(?,?,?,?,?)",
+                                  (period["id"], period["start_date"], latest["target"], latest["unit"], json.dumps(days)))
+                self.conn.execute("UPDATE periods SET weekdays=? WHERE id=?", (json.dumps(days), period["id"]))
+                changed += 1
+        return changed
+
+    def challenge_footprint(self, challenge_id: int) -> dict[str, float]:
+        """What deleting a goal would remove: timer sessions, manual entries, notes and the measured total."""
+        with self.lock:
+            sessions = self.conn.execute("SELECT COUNT(*),COALESCE(SUM(seconds),0) FROM sessions WHERE challenge_id=?",
+                                         (challenge_id,)).fetchone()
+            entries = self.conn.execute("SELECT COUNT(*),COALESCE(SUM(amount),0) FROM manual_entries WHERE challenge_id=?",
+                                        (challenge_id,)).fetchone()
+            notes = self.conn.execute("SELECT COUNT(*) FROM notes WHERE challenge_id=?", (challenge_id,)).fetchone()[0]
+        return {"sessions": int(sessions[0]), "seconds": float(sessions[1]), "entries": int(entries[0]),
+                "entry_amount": float(entries[1]), "notes": int(notes)}
+
+    def delete_challenge(self, challenge_id: int) -> None:
+        """Remove a goal and everything recorded for it. Cannot be undone; the caller backs up first."""
+        with self.transaction():
+            self._require_challenge(challenge_id)
+            self.conn.execute("DELETE FROM session_allocations WHERE session_id IN "
+                              "(SELECT id FROM sessions WHERE challenge_id=?)", (challenge_id,))
+            for table in ("sessions", "manual_entries", "notes", "daily_goals", "challenge_archives"):
+                self.conn.execute(f"DELETE FROM {table} WHERE challenge_id=?", (challenge_id,))
+            self.conn.execute("DELETE FROM goal_versions WHERE period_id IN (SELECT id FROM periods WHERE challenge_id=?)",
+                              (challenge_id,))
+            self.conn.execute("DELETE FROM periods WHERE challenge_id=?", (challenge_id,))
+            self.conn.execute("DELETE FROM challenges WHERE id=?", (challenge_id,))
+            state = self.get_setting("timer_state")
+            if isinstance(state, dict) and state.get("challenge_id") == challenge_id:
+                self.conn.execute("DELETE FROM settings WHERE key='timer_state'")
 
     def archive_challenge(self, challenge_id: int, effective_date: date | str | None = None) -> None:
         from .domain import WorkdayService

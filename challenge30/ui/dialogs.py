@@ -29,7 +29,7 @@ class ChallengeDialog(QDialog):
         self.setMinimumWidth(480)
         outer=QVBoxLayout(self); outer.setContentsMargins(24,22,24,20); outer.setSpacing(14)
         outer.addWidget(label(self.windowTitle(),'dialogtitle'))
-        intro=label('Seçtiğin günden itibaren 30 günlük yeni bir dönem başlar. Eski kayıtların silinmez.' if restart else ('Miktar ya da gün değişikliği, seçtiğin tarihten sonraki günlere uygulanır.' if challenge else 'Günlük miktarı ve çalışacağın günleri seç; 30 günlük dönem başlangıç tarihinde açılır.'),'rowhint');intro.setWordWrap(True);outer.addWidget(intro)
+        intro=label('Seçtiğin günden itibaren 30 günlük yeni bir dönem başlar. Eski kayıtların silinmez.' if restart else ('Günlük miktar ve çalışma günleri bu 30 günlük dönemin tamamına uygulanır; hafta, ay ve yıl hesabı baştan buna göre yapılır. Ölçü birimini değiştirirsen yeni birim bugünden başlar.' if challenge else 'Günlük miktarı ve çalışacağın günleri seç; 30 günlük dönem başlangıç tarihinde açılır.'),'rowhint');intro.setWordWrap(True);outer.addWidget(intro)
         form=QFormLayout(); form.setHorizontalSpacing(16); form.setVerticalSpacing(12); outer.addLayout(form)
         self.name=QLineEdit(challenge['name'] if challenge else '')
         self.name.setMaxLength(max(100,len(challenge['name']) if challenge else 100)); form.addRow('Hedef adı',self.name)
@@ -44,7 +44,8 @@ class ChallengeDialog(QDialog):
         form.addRow('Günlük hedef',self.target)
         from ..domain import WorkdayService
         self.start=QDateEdit(qdate(WorkdayService(repo).logical_day(datetime.now()))); self.start.setCalendarPopup(True); self.start.setDisplayFormat('dd.MM.yyyy')
-        form.addRow('Yeni dönem başlangıcı' if restart else ('Değişikliğin geçerlilik tarihi' if challenge else 'Başlangıç tarihi'),self.start)
+        # Düzenlemede tarih sorulmaz: plan bütün döneme uygulanır (yeni birim bugünden başlar).
+        if restart or not challenge:form.addRow('Yeni dönem başlangıcı' if restart else 'Başlangıç tarihi',self.start)
         outer.addWidget(label('Çalışma günleri','rowtitle'))
         rest_hint=label('Seçmediğin günler dinlenme günü sayılır; seri ve tırmanış o günlerde bozulmaz.','rowhint');rest_hint.setWordWrap(True);outer.addWidget(rest_hint)
         days=QHBoxLayout(); days.setSpacing(10); self.weekdays=[]
@@ -87,7 +88,8 @@ class ChallengeDialog(QDialog):
                     fields.update(unit=self.unit.currentData(),target=target)
                 elif self.target.value()!=self._initial_target_value:fields['target']=target
                 if weekdays!=self._initial_weekdays:fields['weekdays']=weekdays
-                if any(k in fields for k in ('unit','target','weekdays')):fields['effective_date']=start
+                if 'unit' in fields:fields['effective_date']=start
+                if 'target' in fields and 'unit' not in fields and target>self.challenge['target'] and not confirm(self,'Bütün Döneme Uygulanacak','Yeni günlük miktar bu 30 günün tamamına uygulanacak. Daha önce tam sayılan bazı günler eksik görünebilir. Devam edilsin mi?'):return
                 self.repo.edit_challenge(self.challenge['id'],**fields)
             else:self.repo.add_challenge(name,self.unit.currentData(),target,start,weekdays,self.color.currentData())
             self.accept()

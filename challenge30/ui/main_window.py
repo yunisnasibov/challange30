@@ -585,6 +585,7 @@ class MainWindow(QMainWindow):
             buttons.addWidget(button('Düzenle',lambda checked=False,c=challenge:self.edit_challenge(c)))
             buttons.addWidget(button('Yeni 30 Gün Başlat',lambda checked=False,c=challenge:self.restart_challenge(c)));buttons.addStretch()
             archive=button('Arşivle',lambda checked=False,c=challenge:self.archive_challenge(c));archive.setObjectName('ghost');buttons.addWidget(archive)
+            remove=button('Sil',lambda checked=False,c=challenge:self.delete_challenge(c));remove.setObjectName('ghost');remove.setToolTip('Hedefi ve bütün kayıtlarını kalıcı olarak siler (önce yedek alınır).');buttons.addWidget(remove)
             l.addLayout(buttons);f.setMinimumHeight(l.sizeHint().height());self.challenge_layout.addWidget(f,index//2,index%2)
         for column in range(2):self.challenge_layout.setColumnStretch(column,1)
 
@@ -614,9 +615,34 @@ class MainWindow(QMainWindow):
             buttons.addWidget(button('Arşivden Çıkar',lambda checked=False,c=c:self.unarchive_challenge(c),True))
             buttons.addWidget(button('Yeni 30 Gün Başlat',lambda checked=False,c=c:self.restart_challenge(c)))
             buttons.addWidget(button('Düzenle',lambda checked=False,c=c:self.edit_challenge(c)));buttons.addStretch()
+            remove=button('Sil',lambda checked=False,c=c:self.delete_challenge(c));remove.setObjectName('danger');buttons.addWidget(remove)
             l.addLayout(buttons);f.setMinimumHeight(l.sizeHint().height());self.manage_layout.addWidget(f,i//2,i%2)
         for column in range(2):self.manage_layout.setColumnStretch(column,1)
         self.fit_pages()
+    def delete_challenge(self,c):
+        """Hedefi kalıcı olarak siler: ne gideceğini sayar, onay ister ve önce yedek alır."""
+        try:info_counts=self.repo.challenge_footprint(c['id'])
+        except Exception as exc:info(self,'Silinemedi',str(exc));return
+        parts=[]
+        if info_counts['sessions']:parts.append(f"{info_counts['sessions']} zamanlayıcı oturumu ({hours_text(info_counts['seconds'])})")
+        if info_counts['entries']:parts.append(f"{info_counts['entries']} elle eklenen kayıt")
+        if info_counts['notes']:parts.append(f"{info_counts['notes']} not")
+        records=', '.join(parts) if parts else 'Bu hedefe ait kayıt yok'
+        text=(f"{c['name']} kalıcı olarak silinsin mi?\n\nSilinecekler: {records}.\n"
+              "Hedef istatistiklerden, Hesap'tan ve dağdan da çıkar.\n\n"
+              "Silmeden önce bütün verilerin bir yedeği yedek klasörüne kaydedilir; yanlışlıkla silersen Ayarlar → Yedekten Geri Yükle ile geri getirebilirsin.")
+        if not confirm(self,'Hedefi Sil',text):return
+        try:
+            if self.timer.challenge_id==c['id'] and self.timer.state!='idle':self.timer.stop()
+            self.pool.waitForDone()
+            safe=''.join(ch if ch.isalnum() else '-' for ch in c['name'])[:30].strip('-') or 'hedef'
+            backup=self.backups.manual_backup(self.backups.directory/f'silme-oncesi-{safe}-{datetime.now():%Y%m%d-%H%M%S}.sqlite3')
+            self.repo.delete_challenge(c['id'])
+            if self.timer.challenge_id==c['id']:self.timer=TimerEngine(self.repo);self.timer.recover()
+            self._signatures={};self.refresh()
+        except Exception as exc:
+            LOGGER.exception('Hedef silinemedi');self.refresh();info(self,'Silinemedi',str(exc));return
+        info(self,'Hedef Silindi',f"{c['name']} silindi. Silmeden önceki yedek:\n{backup}")
     def unarchive_challenge(self,c):
         """Arşivlenen hedefi, dönemini değiştirmeden geri getirir."""
         try:self.repo.unarchive_challenge(c['id']);self.refresh()
