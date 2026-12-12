@@ -1098,6 +1098,8 @@ class MainWindow(QMainWindow):
             figures=QGridLayout();figures.setHorizontalSpacing(10);figures.setVerticalSpacing(3)
             for row,(title,value) in enumerate((('Yapılan',w['done']),('Bugüne kadar gereken',w['due']),(end_name,w['target']))):
                 name_cell=label(title,'rowhint');value_cell=label(quantity(value,unit),'soft' if row else 'rowtitle')
+                # Dar kartta ad alt satıra kırılır; kart genişleyip sayfayı yana kaydırmaz.
+                name_cell.setWordWrap(True);name_cell.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
                 value_cell.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter)
                 figures.addWidget(name_cell,row,0);figures.addWidget(value_cell,row,1)
             figures.setColumnStretch(0,1);box.addLayout(figures)
