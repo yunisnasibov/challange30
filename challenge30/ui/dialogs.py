@@ -77,7 +77,8 @@ class ChallengeDialog(QDialog):
         row=QHBoxLayout(); row.setSpacing(8); row.addStretch(); row.addWidget(button('Vazgeç',self.reject)); row.addWidget(button('Kaydet',self.save,True)); outer.addSpacing(4); outer.addLayout(row)
     def update_kind(self):
         """Haftada X gün seçilince birim, miktar ve gün kutuları gizlenir."""
-        weekly=self.kind.currentData()=='weekly' and not self.challenge and not self.restart
+        if self.challenge or self.restart:return              # düzenlemede tür değişmez
+        weekly=self.kind.currentData()=='weekly'
         for widget in (self.unit,self.target):
             try:self.form.setRowVisible(widget,not weekly)
             except (AttributeError,TypeError):widget.setVisible(not weekly)

@@ -913,7 +913,7 @@ def test_weekly_habit_card_counts_the_week_and_today_button_toggles(desktop):
     card["button"].click()
     assert today in repo.habit_days(sport)
     card = window._habit_cards[sport]
-    assert card["ring"].text == "1/3" and card["button"].text() == "Bugün yapıldı ✓"
+    assert card["ring"].text == "1/3" and card["button"].text() == "Bugün yapıldı"
     card["button"].click()                                                  # yanlışlıkla: geri al
     assert today not in repo.habit_days(sport) and window._habit_cards[sport]["ring"].text == "0/3"
     # Hedefler: son 5 hafta, güne tıklayınca düzeltilir; ay ve yıl sayıları görünür.

@@ -31,7 +31,7 @@ def pill(text, tone):
     tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
     tag.setFixedHeight(28)
     tag.setStyleSheet(f"QLabel {{background:{TINT[tone]};color:{'#C3CCD8' if tone == MUTED else tone};"
-                      "border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}}")
+                      "border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}")
     return tag
 
 
@@ -270,13 +270,13 @@ class PlannerMixin:
             text, tone = week_state(summary)
             card['state'].setText(text)
             card['state'].setStyleSheet(f"QLabel {{background:{TINT[tone]};color:{'#C3CCD8' if tone == MUTED else tone};"
-                                        "border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}}")
+                                        "border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}")
             streak = summary['streak']
             remaining = 7 - self.planner_today().weekday()          # bugün dahil haftada kalan gün
             card['advice'].setText(f'{streak} haftadır üst üste hedef tuttu' if streak >= 2 else
                                    ('Bugün haftanın son günü' if remaining == 1 else f'Haftanın bitmesine {remaining} gün (bugün dahil)'))
             done = summary['today_done']
-            card['button'].setText('Bugün yapıldı ✓' if done else 'Bugün yaptım')
+            card['button'].setText('Bugün yapıldı' if done else 'Bugün yaptım')
             card['button'].setObjectName('' if done else 'primary')
             card['button'].setToolTip('Yanlışlıkla bastıysan geri almak için tekrar tıkla.' if done else
                                       'Bugünü yapıldı olarak işaretler.')
@@ -534,7 +534,7 @@ class PlannerMixin:
                     cell.setCursor(Qt.CursorShape.PointingHandCursor)
                     cell.clicked.connect(lambda checked=False, h=s['id'], d=day, v=not is_done: self.mark_habit_day(h, d, v))
                 grid.addWidget(cell, week + 1, column)
-            mark = label(f"{count}/{s['per_week']}" + (' ✓' if count >= s['per_week'] else ''), 'rowhint')
+            mark = label(f"{count}/{s['per_week']}" + (' tamam' if count >= s['per_week'] else ''), 'rowhint')
             if count >= s['per_week']:
                 mark.setStyleSheet(f'color:{ACCENT};font-weight:800;')
             grid.addWidget(mark, week + 1, 7)
