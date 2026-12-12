@@ -23,7 +23,8 @@ def test_dashboard_builds_goal_cards_banner_and_week_strip(desktop):
     window, repo, clocks, notices = desktop
     assert [window.nav_group.button(i).text() for i in range(5)] == [
         "Genel Bakış", "Hedefler", "İstatistikler", "Geçmiş", "Ayarlar"]
-    assert window.nav_group.button(5).text() == "Hesap" and window.stack.count() == 6
+    assert window.nav_group.button(5).text() == "Hesap" and window.stack.count() == 7
+    assert window.nav_group.button(6).text() == "Görevler"
     assert len(window._goal_cards) == 4 and window.goal_grid.count() == 4
     assert window.hero_title.text() == "Başlangıçtasın."
     assert window.hero_sub.text() == "Bugün bitirdiğin her hedef seni yukarı taşır; hepsini bitirirsen tam bir adım atarsın."
@@ -149,7 +150,7 @@ def test_custom_widgets_paint_without_errors(desktop, qt_app, monkeypatch):
     sample(window, clocks, 2)
     for width, height in ((960, 600), (1120, 740), (1500, 960), (1920, 1080)):
         window.resize(width, height)
-        for index in range(6):
+        for index in range(7):
             window.show_page(index)
             complete_reports(window)
             qt_app.processEvents()
@@ -239,7 +240,7 @@ def test_six_goals_wrap_without_sideways_scroll_at_1120(desktop, qt_app):
     window.refresh()
     qt_app.processEvents()
     assert window.goal_grid.count() == 6
-    for index in range(6):
+    for index in range(7):
         window.show_page(index)
         complete_reports(window)
         qt_app.processEvents()
@@ -895,4 +896,77 @@ def test_mountain_shows_quarter_steps(desktop):
     captions = [window.week_layout.itemAt(i).layout().itemAt(2).widget().text() for i in range(window.week_layout.count())]
     assert chips == ["up", "partial"] and captions == ["+1 adım", "+¼ adım"]
     assert not window.hero.grab().isNull()
+    assert notices == []
+
+
+def test_weekly_habit_card_counts_the_week_and_today_button_toggles(desktop):
+    from challenge30.ui import planner_ui
+    window, repo, clocks, notices = desktop
+    today = clocks.wall.date()
+    monday = today - timedelta(days=today.weekday())
+    sport = repo.add_habit("Spor", 3, monday - timedelta(days=14), "#78A9FF")
+    window.refresh()
+    card = window._habit_cards[sport]
+    assert window.goal_grid.count() == 5                                    # 4 hedef + spor
+    assert card["ring"].text == "0/3" and card["ring"].caption == "BU HAFTA"
+    assert card["button"].text() == "Bugün yaptım"
+    card["button"].click()
+    assert today in repo.habit_days(sport)
+    card = window._habit_cards[sport]
+    assert card["ring"].text == "1/3" and card["button"].text() == "Bugün yapıldı ✓"
+    card["button"].click()                                                  # yanlışlıkla: geri al
+    assert today not in repo.habit_days(sport) and window._habit_cards[sport]["ring"].text == "0/3"
+    # Hedefler: son 5 hafta, güne tıklayınca düzeltilir; ay ve yıl sayıları görünür.
+    window.show_page(1)
+    panel = window.habit_layout.itemAt(0).widget()
+    cells = [b for b in panel.findChildren(QPushButton) if b.accessibleName().startswith("Spor ")]
+    assert len(cells) == 35
+    target = next(b for b in cells if b.isEnabled() and "yapılmadı" in b.accessibleName())
+    target.click()
+    qt_app_events = __import__("PySide6.QtWidgets", fromlist=["QApplication"]).QApplication.processEvents
+    qt_app_events()
+    assert len(repo.habit_days(sport)) == 1
+    texts = [l.text() for l in window.habit_layout.itemAt(0).widget().findChildren(QLabel)]
+    assert any(t.startswith("Bu ay (") for t in texts) and any(t.startswith("Bu yıl (") for t in texts)
+    assert notices == []
+
+
+def test_tasks_page_lists_by_deadline_and_dashboard_shows_upcoming(desktop):
+    from challenge30.ui.planner_ui import TaskDialog
+    window, repo, clocks, notices = desktop
+    today = clocks.wall.date()
+    late = repo.add_task("Fizik ödevi", "ders", today - timedelta(days=2))
+    repo.add_task("Uzak teslim", "is", today + timedelta(days=20))
+    dialog = TaskDialog(repo, window, today=today)
+    dialog.title.setText("Teklif gönder")
+    dialog.category.setCurrentIndex(dialog.category.findData("is"))
+    dialog.has_time.setChecked(True)
+    dialog.save()
+    assert any(t["title"] == "Teklif gönder" and t["due_time"] == "18:00" for t in repo.list_tasks())
+    window.refresh()
+    upcoming = [l.text() for i in range(window.upcoming_layout.count())
+                if window.upcoming_layout.itemAt(i).layout() is not None
+                for l in [window.upcoming_layout.itemAt(i).layout().itemAt(j).widget()
+                          for j in range(window.upcoming_layout.itemAt(i).layout().count())] if isinstance(l, QLabel)]
+    assert "Fizik ödevi" in upcoming and "Teklif gönder" in upcoming and "Uzak teslim" not in upcoming
+    assert "2 gün gecikti" in upcoming
+    window.show_page(6)
+    assert window.stack.currentIndex() == 6 and window.task_groups.count() == 3   # geciken, bugün, daha sonra
+    window.set_task_done(late, True)
+    window.refresh_tasks()
+    assert window.task_summary_label.text().startswith(f"{['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'][today.month-1]}: 1 görev bitti")
+    assert window.task_groups.count() == 3                                    # bugün, daha sonra, bitenler
+    assert notices == []
+
+
+def test_add_goal_window_can_create_a_weekly_goal(desktop):
+    window, repo, clocks, notices = desktop
+    dialog = ChallengeDialog(repo, window)
+    dialog.kind.setCurrentIndex(dialog.kind.findData("weekly"))
+    assert not dialog.weekdays[0].isVisibleTo(dialog) and dialog.weekly_hint.isVisibleTo(dialog)
+    dialog.name.setText("Yüzme")
+    dialog.per_week.setValue(2)
+    dialog.save()
+    assert [(h["name"], h["per_week"]) for h in repo.list_habits()] == [("Yüzme", 2)]
+    assert len(repo.list_challenges()) == 4                                 # süre hedefi eklenmedi
     assert notices == []

@@ -2,7 +2,7 @@ from datetime import date, datetime
 import math
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QLineEdit,QComboBox,
-    QDateEdit,QDoubleSpinBox,QCheckBox,QTextEdit,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView)
+    QDateEdit,QDoubleSpinBox,QSpinBox,QCheckBox,QTextEdit,QMessageBox,QTableWidget,QTableWidgetItem,QHeaderView)
 from .theme import label,button,amount,COLORS,CompactNumberBox
 
 UNITS = [('Süre (dakika)','seconds'),('Sayfa','pages'),('Adet','items'),('Tamamlama kutusu','check')]
@@ -30,13 +30,18 @@ class ChallengeDialog(QDialog):
         outer=QVBoxLayout(self); outer.setContentsMargins(24,22,24,20); outer.setSpacing(14)
         outer.addWidget(label(self.windowTitle(),'dialogtitle'))
         intro=label('Seçtiğin günden itibaren 30 günlük yeni bir dönem başlar. Eski kayıtların silinmez.' if restart else ('Günlük miktar ve çalışma günleri bu 30 günlük dönemin tamamına uygulanır; hafta, ay ve yıl hesabı baştan buna göre yapılır. Ölçü birimini değiştirirsen yeni birim bugünden başlar.' if challenge else 'Günlük miktarı ve çalışacağın günleri seç; 30 günlük dönem başlangıç tarihinde açılır.'),'rowhint');intro.setWordWrap(True);outer.addWidget(intro)
-        form=QFormLayout(); form.setHorizontalSpacing(16); form.setVerticalSpacing(12); outer.addLayout(form)
+        form=QFormLayout(); form.setHorizontalSpacing(16); form.setVerticalSpacing(12); outer.addLayout(form); self.form=form
+        # Yeni hedefte tür seçilir: günlük hedef ya da haftada X gün (süresiz, esnek günler).
+        self.kind=QComboBox();self.kind.addItem('Günlük hedef (süre, sayfa, adet ya da yapıldı)','daily');self.kind.addItem('Haftada kaç gün (süresiz, örn. spor)','weekly')
+        self.per_week=QSpinBox();self.per_week.setRange(1,7);self.per_week.setValue(3);self.per_week.setSuffix(' gün')
+        if not challenge and not restart:form.addRow('Hedef türü',self.kind)
         self.name=QLineEdit(challenge['name'] if challenge else '')
         self.name.setMaxLength(max(100,len(challenge['name']) if challenge else 100)); form.addRow('Hedef adı',self.name)
         self.unit=QComboBox()
         for title,value in UNITS:self.unit.addItem(title,value)
         if challenge:self.unit.setCurrentIndex(self.unit.findData(challenge['unit']))
         form.addRow('Ölçü birimi',self.unit)
+        if not challenge and not restart:form.addRow('Haftada',self.per_week)
         self.target=CompactNumberBox(); self.target.setDecimals(8)
         initial_target=(challenge['target']/60 if challenge and challenge['unit']=='seconds' else challenge['target'] if challenge else 60)
         self.target.setRange(.00000001,max(1000000,initial_target*2))
@@ -46,8 +51,9 @@ class ChallengeDialog(QDialog):
         self.start=QDateEdit(qdate(WorkdayService(repo).logical_day(datetime.now()))); self.start.setCalendarPopup(True); self.start.setDisplayFormat('dd.MM.yyyy')
         # Düzenlemede tarih sorulmaz: plan bütün döneme uygulanır (yeni birim bugünden başlar).
         if restart or not challenge:form.addRow('Yeni dönem başlangıcı' if restart else 'Başlangıç tarihi',self.start)
-        outer.addWidget(label('Çalışma günleri','rowtitle'))
-        rest_hint=label('Seçmediğin günler dinlenme günü sayılır; seri ve tırmanış o günlerde bozulmaz.','rowhint');rest_hint.setWordWrap(True);outer.addWidget(rest_hint)
+        self.days_title=label('Çalışma günleri','rowtitle');outer.addWidget(self.days_title)
+        rest_hint=label('Seçmediğin günler dinlenme günü sayılır; seri ve tırmanış o günlerde bozulmaz.','rowhint');rest_hint.setWordWrap(True);outer.addWidget(rest_hint);self.rest_hint=rest_hint
+        self.weekly_hint=label('Haftanın hangi günü yaptığın önemli değil; pazartesiden pazara bu kadar gün yapınca hafta tamam olur. Dağı ve Hesap\'ı etkilemez; ay ve yıl sonunda kaç gün yaptığını Hedefler sayfasında görürsün.','rowhint');self.weekly_hint.setWordWrap(True);outer.addWidget(self.weekly_hint);self.weekly_hint.hide()
         days=QHBoxLayout(); days.setSpacing(10); self.weekdays=[]
         active=list(range(7))
         if challenge:
@@ -63,11 +69,23 @@ class ChallengeDialog(QDialog):
             self.color.setCurrentIndex(self.color.findData(challenge['color']))
         form.addRow('Vurgu rengi',self.color)
         self.unit.currentIndexChanged.connect(self.update_unit); self.update_unit()
+        self.kind.currentIndexChanged.connect(self.update_kind); self.update_kind()
         self._initial_unit=self.unit.currentData(); self._initial_target_value=self.target.value()
         self._initial_weekdays=[i for i,c in enumerate(self.weekdays) if c.isChecked()]
         if restart:
             self.name.setEnabled(False); self.unit.setEnabled(False); self.target.setEnabled(False); self.color.setEnabled(False)
         row=QHBoxLayout(); row.setSpacing(8); row.addStretch(); row.addWidget(button('Vazgeç',self.reject)); row.addWidget(button('Kaydet',self.save,True)); outer.addSpacing(4); outer.addLayout(row)
+    def update_kind(self):
+        """Haftada X gün seçilince birim, miktar ve gün kutuları gizlenir."""
+        weekly=self.kind.currentData()=='weekly' and not self.challenge and not self.restart
+        for widget in (self.unit,self.target):
+            try:self.form.setRowVisible(widget,not weekly)
+            except (AttributeError,TypeError):widget.setVisible(not weekly)
+        try:self.form.setRowVisible(self.per_week,weekly)
+        except (AttributeError,TypeError,RuntimeError):self.per_week.setVisible(weekly)
+        for widget in [self.days_title,self.rest_hint,*self.weekdays]:widget.setVisible(not weekly)
+        self.weekly_hint.setVisible(weekly)
+        self.adjustSize()
     def update_unit(self):
         check=self.unit.currentData()=='check'; self.target.setEnabled(not check)
         if check:self.target.setValue(1)
@@ -91,6 +109,7 @@ class ChallengeDialog(QDialog):
                 if 'unit' in fields:fields['effective_date']=start
                 if 'target' in fields and 'unit' not in fields and target>self.challenge['target'] and not confirm(self,'Bütün Döneme Uygulanacak','Yeni günlük miktar bu 30 günün tamamına uygulanacak. Daha önce tam sayılan bazı günler eksik görünebilir. Devam edilsin mi?'):return
                 self.repo.edit_challenge(self.challenge['id'],**fields)
+            elif self.kind.currentData()=='weekly':self.repo.add_habit(name,self.per_week.value(),start,self.color.currentData())
             else:self.repo.add_challenge(name,self.unit.currentData(),target,start,weekdays,self.color.currentData())
             self.accept()
         except Exception as exc:info(self,'Kaydedilemedi',str(exc))

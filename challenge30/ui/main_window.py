@@ -15,6 +15,7 @@ import pyqtgraph as pg
 from ..domain import WorkdayService
 from ..reports import StatsService,completion_percent,is_complete
 from ..backups import BackupService
+from .planner_ui import PlannerMixin
 from ..timer import TimerEngine
 from .. import __version__
 from ..integrations import asset_path,set_windows_startup,grouped_sessions
@@ -123,7 +124,7 @@ class PowerFilter(QAbstractNativeEventFilter):
             except Exception:LOGGER.exception('Güç olayı işlenemedi')
         return False,0
 
-class MainWindow(QMainWindow):
+class MainWindow(QMainWindow,PlannerMixin):
     def __init__(self,repo,tray_start=False):
         super().__init__(); self.repo=repo; self.workday=WorkdayService(repo); self.stats=StatsService(repo)
         self.timer=TimerEngine(repo); self.backups=BackupService(repo); self.pool=QThreadPool.globalInstance()
@@ -143,15 +144,15 @@ class MainWindow(QMainWindow):
         nav.addWidget(label('Challenge 30','subtitle'));nav.addSpacing(18)
         self.stack=QStackedWidget(); self.nav_group=QButtonGroup(self)
         self._fit_timer=QTimer(self);self._fit_timer.setSingleShot(True);self._fit_timer.setInterval(0);self._fit_timer.timeout.connect(self._fit_now)
-        # Sayfa numaraları sabittir (Hesap sonradan eklendi: 5); menüdeki sıra ayrıca verilir.
-        for title,index in [('Genel Bakış',0),('Hedefler',1),('Hesap',5),('İstatistikler',2),('Geçmiş',3),('Ayarlar',4)]:
+        # Sayfa numaraları sabittir (sonradan eklenenler: Hesap 5, Görevler 6); menüdeki sıra ayrıca verilir.
+        for title,index in [('Genel Bakış',0),('Hedefler',1),('Görevler',6),('Hesap',5),('İstatistikler',2),('Geçmiş',3),('Ayarlar',4)]:
             b=button(title); b.setObjectName('nav'); b.setCheckable(True); b.clicked.connect(lambda checked=False,i=index:self.show_page(i))
             self.nav_group.addButton(b,index); nav.addWidget(b)
         self.nav_group.button(0).setChecked(True); nav.addStretch()
         self.side_day=label('','muted'); self.side_day.hide(); nav.addWidget(self.side_day)
         self.streak_label=label('','badge'); nav.addWidget(self.streak_label); shell.addWidget(topbar)
         shell.addWidget(self.stack,1)
-        self.build_dashboard(); self.build_challenges(); self.build_stats(); self.build_history(); self.build_settings(); self.build_accounts()
+        self.build_dashboard(); self.build_challenges(); self.build_stats(); self.build_history(); self.build_settings(); self.build_accounts(); self.build_tasks()
         self.build_tray(); self.power_filter=PowerFilter(self)
         from PySide6.QtWidgets import QApplication
         QApplication.instance().installNativeEventFilter(self.power_filter)
@@ -161,6 +162,7 @@ class MainWindow(QMainWindow):
         recovery=self.timer.recover(); self.refresh(); self._celebration_ready=True
         self.pulse=QTimer(self); self.pulse.setInterval(1000); self.pulse.timeout.connect(self.tick); self.pulse.start()
         self.background_backup()
+        QTimer.singleShot(3000,self.check_task_reminders)
         if recovery and recovery.get('was_running'):
             ended='Zamanlayıcı duraklatıldı.' if self.timer.state=='paused' else 'Oturum önceki güne ait olduğu için kapatıldı; bugün sayaç sıfırdan başlar.'
             QTimer.singleShot(500,lambda:info(self,'Oturum Kurtarıldı',f"Kesilen oturumun güvenli biçimde kaydedilmiş {duration(recovery.get('elapsed',0))} süresi korundu. {ended} Geçmişten düzeltme yapabilirsiniz."))
@@ -232,6 +234,7 @@ class MainWindow(QMainWindow):
         t.addLayout(bottom);body.addWidget(strip)
         line=QHBoxLayout();line.setSpacing(12);line.addWidget(label('Bugünün hedefleri','subtitle'));self.motto=label('','motto');line.addWidget(self.motto);line.addStretch();line.addWidget(button('+ Hedef Ekle',self.add_challenge));body.addLayout(line)
         self.goal_grid=QGridLayout();self.goal_grid.setSpacing(14);body.addLayout(self.goal_grid)
+        self.build_upcoming(body)
         week,w=panel();w.setSpacing(12)
         whead=QHBoxLayout();whead.setSpacing(12);whead.addWidget(label('Son 7 gün','subtitle'));self.week_caption=label('','muted');whead.addWidget(self.week_caption);whead.addStretch();w.addLayout(whead)
         wrow=QHBoxLayout();wrow.setSpacing(24)
@@ -256,16 +259,17 @@ class MainWindow(QMainWindow):
         """Bugünün hedef kartları: halka, ilerleme ve tek düğme."""
         today=self.workday.logical_day(datetime.now()); challenges=self.repo.list_challenges()
         goals={c['id']:self.repo.day_goal(c['id'],today) for c in challenges}
-        signature=repr([(c['id'],c['name'],c['color'],c['unit'],c['target'],goals[c['id']] and (goals[c['id']]['unit'],goals[c['id']]['target'],goals[c['id']]['rest'])) for c in challenges])
+        habits=self.repo.list_habits()
+        signature=repr([(c['id'],c['name'],c['color'],c['unit'],c['target'],goals[c['id']] and (goals[c['id']]['unit'],goals[c['id']]['target'],goals[c['id']]['rest'])) for c in challenges])+repr([(h['id'],h['name'],h['color'],h['per_week']) for h in habits])
         if signature==self._signatures.get('goals') and self.goal_grid.count():
             # Aynı hedefler: kartlar yeniden kurulmaz (titreme olmaz), yalnız değerleri güncellenir.
             for c in challenges:self.paint_goal(c['id'],self.repo.progress(c['id'],today))
-            self.paint_balances();self.update_today();return
+            self.paint_balances();self.paint_habit_cards();self.update_today();return
         self._signatures['goals']=signature
-        self.clear_layout(self.goal_grid); self._goal_cards={}
-        if not challenges:
-            self.goal_grid.addWidget(label('Henüz bir hedef yok. + Hedef Ekle ile ilk hedefini oluştur.','muted'),0,0);return
-        columns=max(2,min(4,len(challenges)))
+        self.clear_layout(self.goal_grid); self._goal_cards={}; self._habit_cards={}
+        if not challenges and not habits:
+            self.goal_grid.addWidget(label('Henüz bir hedef yok. + Hedef Ekle ile ilk hedefini oluştur.','muted'),0,0);self.update_today();return
+        columns=max(2,min(4,len(challenges)+len(habits)))
         for i,c in enumerate(challenges):
             goal=self.repo.day_goal(c['id'],today); unit=goal['unit'] if goal else c['unit']; target=goal['target'] if goal else c['target']
             card=GlowCard(c['color']);card.setObjectName('glass');card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
@@ -282,6 +286,8 @@ class MainWindow(QMainWindow):
             self._goal_cards[c['id']]={'name':c['name'],'card':card,'ring':ring,'amount':amount_label,'state':state,'advice':advice,'button':action,'unit':unit,'target':target,'color':c['color'],'rest':bool(goal and goal['rest'])}
             self.goal_grid.addWidget(card,i//columns,i%columns)
             self.paint_goal(c['id'],self.repo.progress(c['id'],today))
+        # Haftada X gün hedefleri aynı ızgarada, süre hedeflerinin arkasında.
+        self.build_habit_cards(len(challenges),columns)
         for column in range(columns):self.goal_grid.setColumnStretch(column,1)
         self.paint_balances();self.update_today()
     def update_today(self):
@@ -609,10 +615,12 @@ class MainWindow(QMainWindow):
         row.addStretch()
         self.archived_cb=QCheckBox('Arşivlenenleri göster'); self.archived_cb.toggled.connect(self.refresh_challenges); row.addWidget(self.archived_cb); outer.addLayout(row)
         self.challenge_layout=QGridLayout();self.challenge_layout.setSpacing(14);outer.addLayout(self.challenge_layout)
+        self.build_habit_manage(outer)
         self.archived_title=label('Arşivlenen hedefler','subtitle');self.archived_title.hide();outer.addWidget(self.archived_title)
         self.manage_layout=QGridLayout();self.manage_layout.setSpacing(14);outer.addLayout(self.manage_layout);outer.addStretch()
     def refresh_challenges(self):
         """Arşivlenen hedefler: geri alma ve yeni dönem."""
+        self.refresh_habit_manage()
         self.clear_layout(self.manage_layout)
         archived=[c for c in self.repo.list_challenges(True) if c['archived']] if self.archived_cb.isChecked() else []
         self.archived_title.setVisible(bool(archived))
@@ -1160,7 +1168,7 @@ class MainWindow(QMainWindow):
         self.period_table.setFixedHeight(42+34*max(1,len(periods)))
     def reset_everything(self):
         """Yedek alır, bütün hedef ve kayıtları siler; tercihler kalır."""
-        if not confirm(self,'Her Şeyi Sıfırla','Bütün hedefler, çalışma kayıtları, notlar ve gün kapanışları silinecek; uygulama boş açılacak.\nSilmeden önce eski verilerin bir yedeği yedek klasörüne kaydedilir.\n\nDevam edilsin mi?'):return
+        if not confirm(self,'Her Şeyi Sıfırla','Bütün hedefler, haftalık hedefler, görevler, çalışma kayıtları, notlar ve gün kapanışları silinecek; uygulama boş açılacak.\nSilmeden önce eski verilerin bir yedeği yedek klasörüne kaydedilir.\n\nDevam edilsin mi?'):return
         try:
             if self.timer.state!='idle':self.timer.stop()
             self.pool.waitForDone()
@@ -1406,7 +1414,8 @@ class MainWindow(QMainWindow):
                 self.repo.set_setting('week_summary_seen',self._week_notice);self._week_notice=None
                 if not self.toast.isVisible():self.toast.announce('Geçen haftanın özeti Hesap sayfasında hazır.')
             if self._tick_count%30==0:self.load_accounts(self.workday.logical_day(datetime.now()));self.refresh_cards(streaks); self.refresh_recent(); self.refresh_goals(); self.refresh_climb(); self.refresh_badges(streaks)
-            if self._tick_count%60==0:self.background_backup()
+            if self._tick_count%30==0:self.refresh_upcoming()
+            if self._tick_count%60==0:self.background_backup();self.check_task_reminders()
         except Exception:
             LOGGER.exception('Ekran yenilenemedi')
     def notify(self,title,message):
@@ -1471,6 +1480,8 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex()==2:self.refresh_stats()
         if self.stack.currentIndex()==3:self.refresh_history()
         if self.stack.currentIndex()==5:self.refresh_accounts()
+        self.refresh_habit_manage();self.refresh_upcoming()
+        if self.stack.currentIndex()==6:self.refresh_tasks()
         self.fit_pages()
     def load_accounts(self,today):
         """Hedef hesabı ve telafi dağılımı: kartlar, Hedefler ve Hesap sayfası aynı sonucu kullanır."""
@@ -1541,6 +1552,7 @@ class MainWindow(QMainWindow):
         elif index==3:self.refresh_history()
         elif index==1:self.refresh_challenges()
         elif index==5:self.refresh_accounts()
+        elif index==6:self.refresh_tasks()
         self.fit_pages()
     @staticmethod
     def to_date(value):return date.fromisoformat(value) if isinstance(value,str) else value

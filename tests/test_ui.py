@@ -72,6 +72,10 @@ def desktop(qt_app, tmp_path, monkeypatch):
             return clocks.wall
 
     monkeypatch.setattr(main_window, "datetime", LocalDatetime)
+    from challenge30.ui import planner_ui
+    monkeypatch.setattr(planner_ui, "datetime", LocalDatetime)
+    monkeypatch.setattr(planner_ui, "info", lambda parent, title, text: notices.append((title, text)))
+    monkeypatch.setattr(planner_ui, "confirm", lambda *args: True)
     # Veri katmanı ve pencereler de aynı saati görür: testler gece yarısı ile gün bitişi (04:00)
     # arasında çalıştırıldığında da "bugün" her yerde aynı gündür.
     from challenge30 import database
@@ -443,7 +447,7 @@ def test_all_pages_and_yearly_heatmap_fit_minimum_width_without_sideways_scroll(
     from challenge30.ui.theme import STYLE
     window, repo, clocks, notices = desktop
     window.setStyleSheet(STYLE);window.resize(1120,740);window.show()
-    for index in range(6):
+    for index in range(7):
         window.show_page(index)
         if index==2:
             window.range_combo.setCurrentIndex(3);window.set_range();window.refresh_stats()
@@ -667,13 +671,13 @@ def test_default_dashboard_and_all_pages_construct_from_persisted_data(desktop):
     assert [c["name"] for c in repo.list_challenges()] == [
         "Trading", "Kodlama", "İngilizce", "Kitap Okuma"
     ]
-    assert window.stack.count() == 6
+    assert window.stack.count() == 7
     assert window.timer_combo.count() == 4
     assert window.challenge_layout.count() == 4
     cells = [b for b in window.challenge_layout.itemAt(0).widget().findChildren(QPushButton)
              if "Trading " in b.accessibleName()]
     assert len(cells) == 30
-    for index in range(6):
+    for index in range(7):
         window.show_page(index)
         assert window.stack.currentIndex() == index
         assert window.nav_group.button(index).isChecked()

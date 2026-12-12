@@ -43,6 +43,16 @@ def seed(repo, today, empty_yesterday=False):
             repo.add_entry(ident, day, target if mark == 'C' else target * .5)
         if today_seconds:
             repo.add_entry(ident, today, today_seconds)
+    # Haftada 3 gün spor ve birkaç görev (Görevler sayfası ve Genel Bakış şeridi için).
+    sport = repo.add_habit('Spor', 3, start, '#FF9FB0')
+    for back in (11, 9, 7, 5, 4, 2, 1):
+        repo.set_habit_day(sport, today - timedelta(days=back), True)
+    repo.add_task('Fizik ödevi', 'ders', today - timedelta(days=1))
+    repo.add_task('Müşteriye teklif', 'is', today, '18:00', 'Fiyatı güncelle')
+    repo.add_task('Sunum hazırla', 'is', today + timedelta(days=2))
+    repo.add_task('Kitap iade', 'kisisel', today + timedelta(days=9))
+    done = repo.add_task('Matematik quiz', 'ders', today - timedelta(days=3))
+    repo.set_task_done(done, True, datetime.combine(today - timedelta(days=4), datetime.min.time()))
 
 
 def save(widget, path):
@@ -88,7 +98,7 @@ def main():
     app.setStyleSheet(STYLE)
     main_window.MainWindow.background_backup = lambda self: None
     main_window.set_windows_startup = lambda enabled: None
-    names = ['genel-bakis', 'hedefler', 'istatistikler', 'gecmis', 'ayarlar', 'hesap']
+    names = ['genel-bakis', 'hedefler', 'istatistikler', 'gecmis', 'ayarlar', 'hesap', 'gorevler']
     with tempfile.TemporaryDirectory() as folder:
         repo = Repository(Path(folder) / 'ornek.sqlite3')
         today = WorkdayService(repo).logical_day(datetime.now())

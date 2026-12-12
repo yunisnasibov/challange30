@@ -3,7 +3,7 @@ from PyInstaller.utils.hooks import collect_data_files
 import os
 
 datas = collect_data_files('challenge30')
-datas += [('licenses', 'licenses'), ('THIRD-PARTY-NOTICES.md', '.'), ('README.md', '.'), ('ASSET-NOTES.md', '.'), ('DELIVERY.md', '.'), ('REVIEW-v1.2.2.md', '.'), ('REVIEW-v1.2.3.md', '.'), ('REVIEW-v1.3.0.md', '.'), ('REVIEW-v1.3.1.md', '.'), ('REVIEW-v1.4.0.md', '.'), ('REVIEW-v1.4.1.md', '.'), ('REVIEW-v1.5.0.md', '.'), ('REVIEW-v1.5.1.md', '.'), ('REVIEW-v1.6.0.md', '.')]
+datas += [('licenses', 'licenses'), ('THIRD-PARTY-NOTICES.md', '.'), ('README.md', '.'), ('ASSET-NOTES.md', '.'), ('DELIVERY.md', '.'), ('REVIEW-v1.2.2.md', '.'), ('REVIEW-v1.2.3.md', '.'), ('REVIEW-v1.3.0.md', '.'), ('REVIEW-v1.3.1.md', '.'), ('REVIEW-v1.4.0.md', '.'), ('REVIEW-v1.4.1.md', '.'), ('REVIEW-v1.5.0.md', '.'), ('REVIEW-v1.5.1.md', '.'), ('REVIEW-v1.6.0.md', '.'), ('REVIEW-v1.7.0.md', '.')]
 a = Analysis(['launcher.py'], pathex=['.'], binaries=[], datas=datas,
              hiddenimports=['PySide6.QtSvg'],
              excludes=['PySide6.QtWebEngineCore','PySide6.QtWebEngineWidgets','PySide6.QtWebEngineQuick',
