@@ -53,6 +53,40 @@ def _amount(value: Any, *, allow_zero: bool = False) -> float:
     return result
 
 
+# Kimlikler metin (uuid): iki bilgisayar arasında eşitlemede çakışmaz.
+EXTRA_TABLES = """
+CREATE TABLE IF NOT EXISTS habits (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    per_week INTEGER NOT NULL CHECK (per_week BETWEEN 1 AND 7),
+    start_date TEXT NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS habit_days (
+    habit_id TEXT NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    work_date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(habit_id, work_date)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL,
+    due_date TEXT NOT NULL,
+    due_time TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    done_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
+"""
+TASK_CATEGORIES = ("ders", "is", "kisisel")
+
+
 class Repository:
     SCHEMA_VERSION = 1
     UNITS = {"seconds", "pages", "items", "check"}
@@ -128,6 +162,8 @@ class Repository:
             self.conn.execute("PRAGMA synchronous=FULL")
             # Additive performance migration also upgrades already-created v1 files.
             self.conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_recent ON sessions(start DESC,id DESC)")
+            # 1.7: haftalık hedefler ve görevler. Ek tablolar; eski sürümler dosyayı yine açabilir.
+            self.conn.executescript(EXTRA_TABLES)
         except (sqlite3.DatabaseError, ValueError, DatabaseRecoveryError) as exc:
             self.conn.close()
             self._closed = True
@@ -380,6 +416,128 @@ class Repository:
             state = self.get_setting("timer_state")
             if isinstance(state, dict) and state.get("challenge_id") == challenge_id:
                 self.conn.execute("DELETE FROM settings WHERE key='timer_state'")
+
+    # ---- Haftada X gün hedefleri (süresiz, esnek günler) -------------------------------
+    @staticmethod
+    def _habit_fields(name: str, per_week: int) -> tuple[str, int]:
+        name = str(name).strip()
+        if not name or len(name) > 100:
+            raise ValueError("Hedef adı 1 ile 100 karakter arasında olmalı.")
+        per_week = int(per_week)
+        if not 1 <= per_week <= 7:
+            raise ValueError("Haftada 1 ile 7 gün arasında seçin.")
+        return name, per_week
+
+    def add_habit(self, name: str, per_week: int, start_date: date | str, color: str = "#5FE0C2") -> str:
+        name, per_week = self._habit_fields(name, per_week)
+        ident, now = uuid.uuid4().hex, datetime.now().isoformat()
+        with self.transaction():
+            self.conn.execute("INSERT INTO habits(id,name,color,per_week,start_date,archived,created_at,updated_at) "
+                              "VALUES(?,?,?,?,?,0,?,?)", (ident, name, color, per_week, as_date(start_date).isoformat(), now, now))
+        return ident
+
+    def edit_habit(self, habit_id: str, name: str, per_week: int, color: str,
+                   start_date: date | str | None = None) -> None:
+        name, per_week = self._habit_fields(name, per_week)
+        with self.transaction():
+            habit = self.get_habit(habit_id)
+            if habit is None:
+                raise ValueError("Hedef bulunamadı.")
+            start = as_date(start_date).isoformat() if start_date else habit["start_date"]
+            self.conn.execute("UPDATE habits SET name=?,per_week=?,color=?,start_date=?,updated_at=? WHERE id=?",
+                              (name, per_week, color, start, datetime.now().isoformat(), habit_id))
+
+    def get_habit(self, habit_id: str) -> dict | None:
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM habits WHERE id=?", (habit_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_habits(self, include_archived: bool = False) -> list[dict]:
+        with self.lock:
+            rows = self.conn.execute("SELECT * FROM habits" + ("" if include_archived else " WHERE archived=0")
+                                     + " ORDER BY created_at,id").fetchall()
+        return [dict(row) for row in rows]
+
+    def set_habit_archived(self, habit_id: str, archived: bool) -> None:
+        with self.transaction():
+            self.conn.execute("UPDATE habits SET archived=?,updated_at=? WHERE id=?",
+                              (int(bool(archived)), datetime.now().isoformat(), habit_id))
+
+    def delete_habit(self, habit_id: str) -> None:
+        with self.transaction():
+            self.conn.execute("DELETE FROM habit_days WHERE habit_id=?", (habit_id,))
+            self.conn.execute("DELETE FROM habits WHERE id=?", (habit_id,))
+
+    def habit_days(self, habit_id: str) -> set[date]:
+        with self.lock:
+            return {as_date(row[0]) for row in
+                    self.conn.execute("SELECT work_date FROM habit_days WHERE habit_id=?", (habit_id,))}
+
+    def set_habit_day(self, habit_id: str, day: date | str, done: bool) -> None:
+        """Bir günü yapıldı / yapılmadı olarak işaretler (başlangıçtan önceki günler olmaz)."""
+        day = as_date(day)
+        with self.transaction():
+            habit = self.get_habit(habit_id)
+            if habit is None:
+                raise ValueError("Hedef bulunamadı.")
+            if day < as_date(habit["start_date"]):
+                raise ValueError("Başlangıç gününden önceye kayıt yazılamaz.")
+            if done:
+                self.conn.execute("INSERT OR IGNORE INTO habit_days(habit_id,work_date,created_at) VALUES(?,?,?)",
+                                  (habit_id, day.isoformat(), datetime.now().isoformat()))
+            else:
+                self.conn.execute("DELETE FROM habit_days WHERE habit_id=? AND work_date=?", (habit_id, day.isoformat()))
+
+    # ---- Görevler (son tarihli, tek seferlik işler) -------------------------------------
+    @staticmethod
+    def _task_fields(title: str, category: str, due_date, due_time) -> tuple[str, str, str, str | None]:
+        title = str(title).strip()
+        if not title or len(title) > 200:
+            raise ValueError("Görev adı 1 ile 200 karakter arasında olmalı.")
+        if category not in TASK_CATEGORIES:
+            raise ValueError("Geçersiz görev türü.")
+        time_text = None
+        if due_time:
+            time_text = str(due_time)[:5]
+            if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", time_text):
+                raise ValueError("Saat SS:DD biçiminde olmalı.")
+        return title, category, as_date(due_date).isoformat(), time_text
+
+    def add_task(self, title: str, category: str, due_date: date | str, due_time: str | None = None,
+                 note: str = "") -> str:
+        title, category, due, time_text = self._task_fields(title, category, due_date, due_time)
+        ident, now = uuid.uuid4().hex, datetime.now().isoformat()
+        with self.transaction():
+            self.conn.execute("INSERT INTO tasks(id,title,category,due_date,due_time,note,done_at,created_at,updated_at) "
+                              "VALUES(?,?,?,?,?,?,NULL,?,?)", (ident, title, category, due, time_text, str(note), now, now))
+        return ident
+
+    def edit_task(self, task_id: str, title: str, category: str, due_date: date | str,
+                  due_time: str | None = None, note: str = "") -> None:
+        title, category, due, time_text = self._task_fields(title, category, due_date, due_time)
+        with self.transaction():
+            self.conn.execute("UPDATE tasks SET title=?,category=?,due_date=?,due_time=?,note=?,updated_at=? WHERE id=?",
+                              (title, category, due, time_text, str(note), datetime.now().isoformat(), task_id))
+
+    def set_task_done(self, task_id: str, done: bool, when: datetime | None = None) -> None:
+        stamp = (when or datetime.now()).isoformat() if done else None
+        with self.transaction():
+            self.conn.execute("UPDATE tasks SET done_at=?,updated_at=? WHERE id=?",
+                              (stamp, datetime.now().isoformat(), task_id))
+
+    def delete_task(self, task_id: str) -> None:
+        with self.transaction():
+            self.conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+
+    def get_task(self, task_id: str) -> dict | None:
+        with self.lock:
+            row = self.conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_tasks(self) -> list[dict]:
+        with self.lock:
+            rows = self.conn.execute("SELECT * FROM tasks ORDER BY due_date, COALESCE(due_time,'99:99'), created_at").fetchall()
+        return [dict(row) for row in rows]
 
     def archive_challenge(self, challenge_id: int, effective_date: date | str | None = None) -> None:
         from .domain import WorkdayService
@@ -827,7 +985,7 @@ class Repository:
         with self.transaction():
             for table in ("session_allocations", "sessions", "manual_entries", "notes", "closure_events",
                           "closures", "daily_goals", "goal_versions", "challenge_archives", "periods",
-                          "challenges"):
+                          "challenges", "habit_days", "habits", "tasks"):
                 self.conn.execute(f"DELETE FROM {table}")
             self.conn.execute("DELETE FROM settings WHERE key IN ('timer_state','logical_day_cursor')")
         self.reclaim_space()
