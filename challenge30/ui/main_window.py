@@ -45,6 +45,7 @@ def pace_text(value,unit):
 def extra_text(value,unit):
     """Günlük telafi önerisi: süre tam dakikaya yukarı yuvarlanır (en az 1 dk)."""
     return quantity(max(60,math.ceil(float(value)/60)*60),unit) if unit=='seconds' else quantity(value,unit)
+TINTS={AHEAD:'rgba(95,224,194,38)',BEHIND:'rgba(242,192,99,40)',FAR_BEHIND:'rgba(255,159,176,40)',ON_TRACK:'rgba(255,255,255,16)'}
 def blend(color,base='#0D131C',share=.38):
     """Hedef renginin koyu zemine karışmış, soluk hali (sonradan dolan günler için)."""
     a,b=QColor(color),QColor(base)
@@ -331,7 +332,7 @@ class MainWindow(QMainWindow):
     def paint_balances(self):
         """Her hedef kartındaki durum etiketi (30 günlük dönemin açığı ya da birikimi) ve öneri satırı."""
         goals={g['challenge_id']:g for g in (self._accounts or {}).get('goals',[])}
-        tints={AHEAD:'rgba(95,224,194,38)',BEHIND:'rgba(242,192,99,40)',FAR_BEHIND:'rgba(255,159,176,40)',ON_TRACK:'rgba(255,255,255,16)'}
+        tints=TINTS
         for ident,card in self._goal_cards.items():
             text,advice,color=self.balance_text(goals[ident]) if ident in goals else ('','',ON_TRACK)
             card['state'].setText(text)       # boşken de yer tutar: kartların hizası bozulmaz
@@ -1022,8 +1023,9 @@ class MainWindow(QMainWindow):
             tiles.addWidget(fr,1);self.account_metrics.append(value);self.account_hints.append(hint)
         outer.addLayout(tiles)
         f,l=panel();l.setContentsMargins(20,16,20,10);l.setSpacing(0);head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Hedef hedef','subtitle'))
-        legend=label('Çubuk: yapılan · beyaz çizgi: bugüne kadar gereken · ayrıntı için satırın üzerine gel','muted');head.addWidget(legend);head.addStretch();l.addLayout(head);l.addSpacing(4)
-        self.account_layout=QVBoxLayout();self.account_layout.setSpacing(0);l.addLayout(self.account_layout);outer.addWidget(f)
+        legend=label('Halka: bugüne kadar gerekenin ne kadarı yapıldı · ayrıntı için kartın üzerine gel','muted');head.addWidget(legend);head.addStretch();l.addLayout(head);l.addSpacing(12)
+        # Genel Bakış'taki gibi halkalı kartlar; sayılar dakikasına kadar tam.
+        self.account_layout=QGridLayout();self.account_layout.setSpacing(14);l.addLayout(self.account_layout);l.addSpacing(6);outer.addWidget(f)
         f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Geçen hafta','subtitle'));self.last_week_caption=label('','muted');head.addWidget(self.last_week_caption);head.addStretch();l.addLayout(head)
         self.last_week_layout=QVBoxLayout();self.last_week_layout.setSpacing(8);l.addLayout(self.last_week_layout);outer.addWidget(f)
         f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);l.addWidget(label('Geçmiş aylar','subtitle'))
@@ -1075,16 +1077,26 @@ class MainWindow(QMainWindow):
             self.account_hints[0].setText('Süre hedefi ekleyince burada görünür.')
         self.clear_layout(self.account_layout)
         if not data['goals']:self.account_layout.addWidget(label('Henüz bir hedef yok. Hedefler sayfasından ekleyebilirsin.','muted'))
+        columns=max(2,min(4,len(data['goals'])))
         for index,goal in enumerate(data['goals']):
             w=goal['windows'][key];unit=goal['unit']
-            frame=QFrame();frame.setObjectName('rowfirst' if index==0 else 'row');frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
-            box=QVBoxLayout(frame);box.setContentsMargins(0,12,0,12);box.setSpacing(6)
-            top=QHBoxLayout();top.setSpacing(8);dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f"background:{goal['color']};border-radius:5px;");top.addWidget(dot)
-            top.addWidget(label(goal['name'],'rowtitle'));top.addStretch()
-            text,tone=self.difference_text(w['difference'],unit) if w['target']>0 or w['done']>0 else ('Bu aralıkta hedef yok',ON_TRACK)
-            status=label(text,'rowtitle');status.setStyleSheet(f'color:{tone};');top.addWidget(status);box.addLayout(top)
-            box.addWidget(Bar(w['done']/w['target'] if w['target']>0 else 0,goal['color'],8,None,w['due']/w['target'] if w['target']>0 else None))
-            # Tek cümle: yetişmek için günde ne kadar gerekiyor. Diğer sayılar satırın ipucunda.
+            card=GlowCard(goal['color']);card.setObjectName('glass');card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
+            box=QVBoxLayout(card);box.setContentsMargins(16,16,16,14);box.setSpacing(7)
+            ring=Ring(112)
+            if w['due']>0:
+                fraction=w['done']/w['due'];ring.set_state(fraction,whole_percent(min(100,fraction*100),w['done']>=w['due']-1e-9),'YAPILDI',color=goal['color'])
+            elif w['target']>0:ring.set_state(0,'%0','BAŞLAMADI',color=goal['color'])
+            else:ring.set_state(0,'—','',color=goal['color'])
+            box.addWidget(ring,0,Qt.AlignmentFlag.AlignHCenter)
+            name=label(goal['name'],'goalname');name.setAlignment(Qt.AlignmentFlag.AlignHCenter);name.setWordWrap(True);box.addWidget(name)
+            amounts=label(f"{quantity(w['done'],unit)} / {quantity(w['due'],unit)}" if w['due']>0 else f"{quantity(w['done'],unit)} yapıldı",'soft')
+            amounts.setAlignment(Qt.AlignmentFlag.AlignHCenter);amounts.setToolTip('Yapılan / bugüne kadar gereken');box.addWidget(amounts)
+            goal_line=label(f"bugüne kadar gereken · hedef {quantity(w['target'],unit)}" if w['target']>0 else 'Bu aralıkta hedef yok','rowhint')
+            goal_line.setAlignment(Qt.AlignmentFlag.AlignHCenter);goal_line.setWordWrap(True);box.addWidget(goal_line)
+            text,tone=self.difference_text(w['difference'],unit) if w['target']>0 or w['done']>0 else ('Hedef yok',ON_TRACK)
+            status=label(text,'pill');status.setAlignment(Qt.AlignmentFlag.AlignCenter);status.setFixedHeight(28)
+            status.setStyleSheet(f"QLabel {{background:{TINTS[tone]};color:{'#C3CCD8' if tone==ON_TRACK else tone};border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}}")
+            box.addWidget(status,0,Qt.AlignmentFlag.AlignHCenter)
             closing={'week':'Hafta sonuna','month':'Ay sonuna','period':'Dönem sonuna','year':'Yıl sonuna'}[key]
             plan_end=w.get('plan_end')
             if key!='period' and plan_end and plan_end<w['end']:
@@ -1096,21 +1108,21 @@ class MainWindow(QMainWindow):
             elif w['pace_needed'] and realistic:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)}."
             elif w['pace_needed']:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)} gerekir; {warning}"
             else:sentence=f"Bu aralıkta çalışma günü kalmadı; {quantity(w['remaining'],unit)} eksik kaldı."
-            done=label(f"{quantity(w['done'],unit)} / {quantity(w['target'],unit)} yapıldı",'rowhint');box.addWidget(done)
-            if sentence:
-                plan=label(sentence,'rowtitle');plan.setWordWrap(True)
-                if not realistic and w['pace_needed']:plan.setStyleSheet(f'color:{FAR_BEHIND};')
-                box.addWidget(plan)
+            plan=label(sentence or ' ','rowhint');plan.setWordWrap(True);plan.setAlignment(Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignTop)
+            plan.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+            if not realistic and w['pace_needed']:plan.setStyleSheet(f'color:{FAR_BEHIND};font-weight:700;')
+            box.addWidget(plan);box.addStretch()
             if not realistic and w['pace_needed'] and key in ('period','month'):
-                action=QHBoxLayout();action.setSpacing(8)
-                again=button('Bu hedefe yeni 30 gün başlat',lambda checked=False,cid=goal['challenge_id']:self.restart_goal(cid));again.setObjectName('ghost')
-                action.addWidget(again);action.addStretch();box.addLayout(action)
-            details=[f"Bugüne kadar gereken: {quantity(w['due'],unit)}",f"Kalan: {quantity(w['remaining'],unit)} · kalan çalışma günü: {w['days_left']}"]
+                again=button('Yeni 30 gün başlat',lambda checked=False,cid=goal['challenge_id']:self.restart_goal(cid));again.setObjectName('ghost')
+                box.addWidget(again,0,Qt.AlignmentFlag.AlignHCenter)
+            details=[f"Yapılan: {quantity(w['done'],unit)}",f"Bugüne kadar gereken: {quantity(w['due'],unit)}",
+                     f"Aralığın hedefi: {quantity(w['target'],unit)}",f"Kalan: {quantity(w['remaining'],unit)} · kalan çalışma günü: {w['days_left']}"]
             if w['forecast'] is not None and w['average'] and w['elapsed_days']>=3:details.append(f"Şimdiki ortalamanla sonunda: {quantity(w['forecast'],unit)}")
             if w['catch_up'] and unit!='check':details.append(f"Açığı kapatmak için günde +{extra_text(w['catch_up'],unit)}")
             if key=='period' and goal['carried']>0:details.append(f"Önceki dönemden taşınan birikim: {quantity(goal['carried'],unit)}")
-            frame.setToolTip('\n'.join(details))
-            self.account_layout.addWidget(frame)
+            card.setToolTip('\n'.join(details))
+            self.account_layout.addWidget(card,index//columns,index%columns)
+        for column in range(4):self.account_layout.setColumnStretch(column,1 if column<columns else 0)
         self.clear_layout(self.last_week_layout);last=data['last_week']
         self.last_week_caption.setText(f"{last['start']:%d.%m} – {last['end']:%d.%m.%Y}" if last else '')
         if not last:self.last_week_layout.addWidget(label('Geçen hafta için kayıt yok. İlk haftan bitince özeti burada görürsün.','muted'))

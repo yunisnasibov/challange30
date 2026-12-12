@@ -17,5 +17,5 @@
   - Gerçekçi olmayan tempo açıkça söylenir; o hedef için yeni 30 gün başlatma düğmesi çıkar.
   - Ay/hafta/yıl dönemden uzunsa cümle planın bittiği günü söyler ("18 Aralık'a (dönem sonu)").
   - İlk iki gün içinde yeniden başlatılan dönem (yanlış başlangıç) yıllık hesaba ve geçmiş aylara girmez.
-  - Süreler yuvarlak (35 sa · 2 sa 45 dk · 47 dk), bugüne kadar gerekenin yüzdesi gösterilir, günlük tempo
-    yaklaşık yazılır. Eski görünüm git'te `gorunum-eski-sayilar` etiketinde.
+  - Hedefler Genel Bakış'taki gibi halkalı kartlarda: halka bugüne kadar gerekenin yüzde kaçının yapıldığını
+    gösterir; süreler dakikasına kadar tam yazılır. (Sayıları yuvarlama denendi, geri alındı.)
