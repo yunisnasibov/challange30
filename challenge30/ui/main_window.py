@@ -35,6 +35,13 @@ def quantity(value,unit):
     if unit=='seconds':return hours_text(value)
     if unit=='check':return f'{int(round(float(value)))} kez'
     return amount(round(float(value),2),unit)
+MONTHS_TO=['Ocak\'a','Şubat\'a','Mart\'a','Nisan\'a','Mayıs\'a','Haziran\'a','Temmuz\'a','Ağustos\'a','Eylül\'e','Ekim\'e','Kasım\'a','Aralık\'a']
+def month_to(month):
+    """Yönelme ekli ay adı: 18 Aralık'a, 30 Eylül'e."""
+    return MONTHS_TO[month-1]
+def pace_text(value,unit):
+    """Günlük tempo ("yetişmek için günde ...")."""
+    return quantity(value,unit)
 def extra_text(value,unit):
     """Günlük telafi önerisi: süre tam dakikaya yukarı yuvarlanır (en az 1 dk)."""
     return quantity(max(60,math.ceil(float(value)/60)*60),unit) if unit=='seconds' else quantity(value,unit)
@@ -1033,6 +1040,18 @@ class MainWindow(QMainWindow):
         """Fark: eksi ise geride, artı ise önde."""
         if abs(value)<1e-9 or (unit=='seconds' and abs(value)<60):return 'Yolunda',ON_TRACK
         return (f'{quantity(value,unit)} önde',AHEAD) if value>0 else (f'{quantity(-value,unit)} geride',BEHIND)
+    @staticmethod
+    def pace_check(w,unit):
+        """Günlük tempo gerçekçi mi? Planın kalan günlerdeki kendi miktarının iki katını ya da (süre için) günde 10 saati aşarsa değil."""
+        pace=w.get('pace_needed')
+        if not pace or not w.get('days_left'):return True,''
+        planned=max(0.0,w['target']-w['due'])/w['days_left']
+        too_much=(planned>0 and pace>2*planned) or (unit=='seconds' and pace>10*3600)
+        if not too_much:return True,''
+        return False,'bu gerçekçi değil. Açığı kovalamak yerine bugünden temiz bir 30 gün başlatabilirsin.'
+    def restart_goal(self,challenge_id):
+        c=self.repo.get_challenge(challenge_id)
+        if c:self.restart_challenge(c)
     def refresh_accounts(self):
         data=self._accounts or {'goals':[],'totals':{},'last_week':None,'months':[],'periods':[],'today':self.workday.logical_day(datetime.now())}
         key=self._account_window;today=data['today'];totals=data['totals'].get(key)
@@ -1065,13 +1084,26 @@ class MainWindow(QMainWindow):
             status=label(text,'rowtitle');status.setStyleSheet(f'color:{tone};');top.addWidget(status);box.addLayout(top)
             box.addWidget(Bar(w['done']/w['target'] if w['target']>0 else 0,goal['color'],8,None,w['due']/w['target'] if w['target']>0 else None))
             # Tek cümle: yetişmek için günde ne kadar gerekiyor. Diğer sayılar satırın ipucunda.
-            closing={'week':'Hafta sonuna','month':'Ay sonuna','period':'Dönem sonuna','year':'Planlanan günlerin sonuna'}[key]
+            closing={'week':'Hafta sonuna','month':'Ay sonuna','period':'Dönem sonuna','year':'Yıl sonuna'}[key]
+            plan_end=w.get('plan_end')
+            if key!='period' and plan_end and plan_end<w['end']:
+                # Aralık planın bittiği günden uzun (ör. dönem 18 Aralık'ta bitiyor): sonrası için hedef yok.
+                closing=f"{plan_end.day} {month_to(plan_end.month)} (dönem sonu)"
+            realistic,warning=self.pace_check(w,unit)
             if w['target']<=0:sentence=''
             elif w['remaining']<=0:sentence='Bu aralığın hedefi tamamlandı.'
-            elif w['pace_needed']:sentence=f"{closing} yetişmek için günde {quantity(w['pace_needed'],unit)}."
+            elif w['pace_needed'] and realistic:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)}."
+            elif w['pace_needed']:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)} gerekir; {warning}"
             else:sentence=f"Bu aralıkta çalışma günü kalmadı; {quantity(w['remaining'],unit)} eksik kaldı."
             done=label(f"{quantity(w['done'],unit)} / {quantity(w['target'],unit)} yapıldı",'rowhint');box.addWidget(done)
-            if sentence:plan=label(sentence,'rowtitle');plan.setWordWrap(True);box.addWidget(plan)
+            if sentence:
+                plan=label(sentence,'rowtitle');plan.setWordWrap(True)
+                if not realistic and w['pace_needed']:plan.setStyleSheet(f'color:{FAR_BEHIND};')
+                box.addWidget(plan)
+            if not realistic and w['pace_needed'] and key in ('period','month'):
+                action=QHBoxLayout();action.setSpacing(8)
+                again=button('Bu hedefe yeni 30 gün başlat',lambda checked=False,cid=goal['challenge_id']:self.restart_goal(cid));again.setObjectName('ghost')
+                action.addWidget(again);action.addStretch();box.addLayout(action)
             details=[f"Bugüne kadar gereken: {quantity(w['due'],unit)}",f"Kalan: {quantity(w['remaining'],unit)} · kalan çalışma günü: {w['days_left']}"]
             if w['forecast'] is not None and w['average'] and w['elapsed_days']>=3:details.append(f"Şimdiki ortalamanla sonunda: {quantity(w['forecast'],unit)}")
             if w['catch_up'] and unit!='check':details.append(f"Açığı kapatmak için günde +{extra_text(w['catch_up'],unit)}")

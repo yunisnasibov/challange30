@@ -26,7 +26,7 @@ def test_dashboard_builds_goal_cards_banner_and_week_strip(desktop):
     assert window.nav_group.button(5).text() == "Hesap" and window.stack.count() == 6
     assert len(window._goal_cards) == 4 and window.goal_grid.count() == 4
     assert window.hero_title.text() == "Başlangıçtasın."
-    assert window.hero_sub.text() == "Bugün bütün hedeflerini bitir, ilk adımını at."
+    assert window.hero_sub.text() == "Bugün bitirdiğin her hedef seni yukarı taşır; hepsini bitirirsen tam bir adım atarsın."
     assert window.hero.position == 0 and window.hero.fell_from is None and window.hero_action.isHidden()
     assert window.week_layout.count() == 1          # the first day, still open
     first = repo.list_challenges()[0]
@@ -95,7 +95,7 @@ def test_banner_follows_full_empty_and_partial_days(desktop):
     window.refresh()
     assert window.hero_title.text() == "Zirveye 28 adım kaldı."
     assert window.hero.position == 2 and window.hero.fell_from is None
-    assert window.hero_sub.text().startswith("Bugün bütün hedefleri bitir")
+    assert window.hero_sub.text().startswith("Bugün biten her hedef seni biraz yukarı taşır")
     repo.add_entry(work, today, 600)
     window.refresh()
     assert window.hero.position == 3
@@ -157,7 +157,7 @@ def test_custom_widgets_paint_without_errors(desktop, qt_app, monkeypatch):
     window.show_page(0)
     window.hero.set_climb(4, 30, 5)
     assert not window.hero.grab().isNull()
-    extras = [StepChip(kind, 40) for kind in ("up", "bonus", "filled", "stay", "down", "rest", "open", "empty")]
+    extras = [StepChip(kind, 40) for kind in ("up", "bonus", "filled", "partial", "stay", "down", "rest", "open", "empty")]
     extras += [Badge(kind, earned, .5) for kind in ("refill", "calendar") for earned in (True, False)]
     extras.append(Bar(.4, "#5FE0C2", 8, None, .7))
     switch_on, switch_off = Toggle("Açık"), Toggle("Kapalı")
@@ -270,7 +270,7 @@ def test_base_camp_never_claims_a_fall_and_offers_a_fresh_thirty_days(desktop):
     assert notices == []
     assert [repo.periods(ident)[-1]["start_date"] for ident in (first, second)] == [today.isoformat()] * 2
     assert window.hero_title.text() == "Başlangıçtasın." and window.hero_action.isHidden()
-    assert window.hero_sub.text() == "Bugün bütün hedeflerini bitir, ilk adımını at."
+    assert window.hero_sub.text() == "Bugün bitirdiğin her hedef seni yukarı taşır; hepsini bitirirsen tam bir adım atarsın."
     assert window.stats.climb(as_of=today)["start"] == today
     window.restart_climb()
     assert notices[-1][0] == "Yeni 30 Gün"
@@ -654,7 +654,8 @@ def test_cards_account_page_and_mountain_follow_debt_surplus_and_make_up(desktop
     assert window._goal_cards[work]["advice"].text() == "Her gün +4 dk ile dönem sonunda kapanır"
     assert window._goal_cards[read]["state"].text() == "30 dk birikim"
     assert window._goal_cards[read]["advice"].text() == "Eksik kalan bir günü kapatır"
-    assert window.hero.position == 1
+    # Okuma her gün bitti: dolu ilk gün 1 adım, sonraki iki gün yarımşar adım (2 hedeften 1'i).
+    assert window.hero.position == 2
     window.show_page(5)
     qt_app.processEvents()
     assert window.stack.currentIndex() == 5 and window.account_buttons["month"].isChecked()
@@ -834,4 +835,64 @@ def test_shutdown_saves_measured_work_without_any_click(desktop):
     assert repo.progress(first["id"], day) == 5 and window.timer.state == "paused"
     assert repo.load_timer_state()["state"] == "paused" and window._quitting
     window._quitting = False
+    assert notices == []
+
+
+def test_goal_can_be_deleted_from_its_card_after_a_backup(desktop, monkeypatch):
+    window, repo, clocks, notices = desktop
+    today = clocks.wall.date()
+    wrong = repo.add_challenge("Yanlış açılan", "seconds", 600, today)
+    repo.add_entry(wrong, today, 120)
+    window.refresh()
+    index = window.timer_combo.findData(wrong)
+    window.timer_combo.setCurrentIndex(index)
+    window.start_pause()
+    sample(window, clocks, 3)
+    card = next(window.challenge_layout.itemAt(i).widget() for i in range(window.challenge_layout.count())
+                if any(l.text() == "Yanlış açılan" for l in window.challenge_layout.itemAt(i).widget().findChildren(QLabel)))
+    remove = next(b for b in card.findChildren(QPushButton) if b.text() == "Sil")
+    asked = []
+    monkeypatch.setattr(main_window, "confirm", lambda parent, title, text: asked.append(text) or False)
+    remove.click()
+    assert repo.get_challenge(wrong) is not None and window.timer.state == "running"     # vazgeçildi
+    monkeypatch.setattr(main_window, "confirm", lambda parent, title, text: asked.append(text) or True)
+    remove.click()
+    assert "Yanlış açılan" in asked[0] and "elle eklenen" in asked[0] and "yedek" in asked[0]
+    assert repo.get_challenge(wrong) is None and window.timer.state == "idle"
+    assert window.timer_combo.findData(wrong) < 0 and wrong not in window._goal_cards
+    saved = list(window.backups.directory.glob("silme-oncesi-*.sqlite3"))
+    assert len(saved) == 1 and notices[-1][0] == "Hedef Silindi" and saved[0].name in notices[-1][1]
+
+
+def test_edit_window_applies_working_days_to_the_whole_period(desktop):
+    window, repo, clocks, notices = desktop
+    today = clocks.wall.date()
+    ident = repo.add_challenge("İngilizce", "seconds", 7200, today - timedelta(days=12), [0, 1, 2, 3, 4, 5])
+    dialog = ChallengeDialog(repo, window, repo.get_challenge(ident))
+    assert not dialog.start.isVisibleTo(dialog)                    # düzenlemede tarih sorulmaz
+    assert "tamamına" in " ".join(l.text() for l in dialog.findChildren(QLabel))
+    dialog.weekdays[5].setChecked(False)
+    dialog.save()
+    days = [today - timedelta(days=12) + timedelta(days=n) for n in range(30)]
+    assert all(repo.day_goal(ident, day)["rest"] == (day.weekday() >= 5) for day in days)
+    assert notices == []
+
+
+def test_mountain_shows_quarter_steps(desktop):
+    window, repo, clocks, notices = desktop
+    today = clocks.wall.date()
+    for challenge in repo.list_challenges():
+        repo.archive_challenge(challenge["id"], today - timedelta(days=400))
+    ids = [repo.add_challenge(f"Hedef {n}", "seconds", 600, today - timedelta(days=1)) for n in range(4)]
+    for cid in ids:
+        repo.add_entry(cid, today - timedelta(days=1), 600)
+    repo.add_entry(ids[0], today, 600)
+    window.refresh()
+    assert window.hero.position == 1.25
+    assert window.hero_title.text() == "Zirveye 28¾ adım kaldı."
+    assert window.hero_sub.text().startswith("Bugün 1 / 4 hedef bitti: ¼ adım çıktın.")
+    chips = [window.week_layout.itemAt(i).layout().itemAt(0).widget().kind for i in range(window.week_layout.count())]
+    captions = [window.week_layout.itemAt(i).layout().itemAt(2).widget().text() for i in range(window.week_layout.count())]
+    assert chips == ["up", "partial"] and captions == ["+1 adım", "+¼ adım"]
+    assert not window.hero.grab().isNull()
     assert notices == []

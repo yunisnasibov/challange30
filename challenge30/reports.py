@@ -8,6 +8,8 @@ from typing import Callable, Any
 
 COMPLETION_REL_TOL = 1e-12
 CLIMB_STEPS = 30
+# Bu kadar günden kısa sürüp yeniden başlatılan ilk dönem "yanlış başlangıç" sayılır.
+FALSE_START_DAYS = 3
 
 
 def completion_percent(actual: float, target: float) -> float:
@@ -477,11 +479,13 @@ class StatsService:
             elapsed = days_left = 0
             today_actual = today_target = 0.0
             today_pending = False
+            plan_end = None
             day = start
             while day <= end:
                 goal = calculation.goals.get((cid, day))
                 if (goal and goal["active"] and goal["unit"] == unit
                         and (period_id is None or goal["period_id"] == period_id)):
+                    plan_end = day
                     wanted = 0.0 if goal["rest"] else float(goal["target"])
                     target += wanted
                     if day <= today:
@@ -511,7 +515,8 @@ class StatsService:
                 forecast = counted + average * ahead + (max(today_actual, average) if today_pending else 0.0)
             remaining = max(0.0, target - done)
             difference = done - due
-            return {"start": start, "end": end, "target": target, "due": due, "done": done,
+            # Planın bittiği gün: aralık (ör. ay) dönemden uzunsa sonrası için hedef yoktur.
+            return {"start": start, "end": end, "plan_end": plan_end, "target": target, "due": due, "done": done,
                     "difference": difference, "remaining": remaining, "days_left": days_left,
                     "elapsed_days": elapsed, "average": average, "forecast": forecast,
                     "pace_needed": remaining / days_left if days_left and remaining > 0 else None,
@@ -519,6 +524,7 @@ class StatsService:
                     "today_target": today_target, "today_actual": today_actual}
 
         goals = []
+        first_by_challenge = {}
         for challenge in active:
             cid = challenge["id"]
             rows = periods[cid]
@@ -537,9 +543,14 @@ class StatsService:
                 begin, finish = _date(current["start_date"]), _date(current["end_date"])
                 first = anchor = _date(rows[0]["start_date"])
                 for previous, following in zip(started, started[1:]):
+                    # Yanlış başlangıç: ilk iki gün içinde yeniden başlatılan dönem yıllık hesaba da girmez.
+                    if (_date(previous["start_date"]) == first
+                            and (_date(previous["end_date"]) - _date(previous["start_date"])).days + 1 < FALSE_START_DAYS):
+                        first = _date(following["start_date"])
                     # Yarıda bırakılıp yeniden başlatılan dönem: hafta ve ay yeni başlangıçtan sayar.
                     if (_date(previous["end_date"]) - _date(previous["start_date"])).days + 1 < CLIMB_STEPS:
                         anchor = _date(following["start_date"])
+                first_by_challenge[cid] = first
                 windows = {
                     "week": window(cid, unit, max(week_start, anchor), week_end),
                     "month": window(cid, unit, max(month_start, anchor), month_end),
@@ -609,15 +620,17 @@ class StatsService:
                 cid = challenge["id"]
                 units = {calculation.goals[(cid, day)]["unit"] for day in _days(begin, upto)
                          if (cid, day) in calculation.goals and calculation.goals[(cid, day)]["active"]}
+                own = max(begin, first_by_challenge.get(cid, begin))
                 for unit in sorted(units):
-                    month = window(cid, unit, begin, upto)
+                    month = window(cid, unit, own, upto)
                     # Süren ayda bugünün bitmemiş hedefi borç sayılmaz ("Bu ay" durumuyla aynı hesap).
                     needed = month["due"] if closing >= today else month["target"]
                     if needed > 0 or month["done"] > 0:
                         rows.append({"challenge_id": cid, "name": challenge["name"], "color": challenge["color"],
                                      "unit": unit, "target": needed, "done": month["done"]})
             if rows and closing < today:              # süren ay "Bu ay"da izlenir; burada yalnız biten aylar
-                results = [calculation.day(day) for day in _days(begin, upto)]
+                results = [calculation.day(day) for day in
+                           _days(max(begin, min(first_by_challenge.values(), default=begin)), upto)]
                 timed = [row for row in rows if row["unit"] == "seconds"]
                 months.append({"year": cursor.year, "month": cursor.month, "start": begin, "end": upto,
                                "current": closing >= today, "goals": rows,
