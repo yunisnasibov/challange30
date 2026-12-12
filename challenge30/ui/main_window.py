@@ -19,7 +19,7 @@ from ..timer import TimerEngine
 from .. import __version__
 from ..integrations import asset_path,set_windows_startup,grouped_sessions
 from .theme import (Landscape,ScenicPanel,CompactNumberBox,label,button,panel,duration,amount,percentage,nav_icon,COLORS,
-    whole_percent,shown_percent,shown_amount,hours_text,dot_icon,short_hours,steps_text,step_place)
+    whole_percent,shown_percent,shown_amount,hours_text,dot_icon,short_hours,steps_text,step_place,round_hours)
 from .dialogs import ChallengeDialog,DayDialog,confirm,info,qdate,pydate
 from .widgets import (HeroBanner,Ring,StepChip,MiniTimer,Toggle,Bar,ColumnBars,GlowCard,Badge,Confetti,Toast,
     SmoothScrollArea)
@@ -39,9 +39,21 @@ MONTHS_TO=['Ocak\'a','Şubat\'a','Mart\'a','Nisan\'a','Mayıs\'a','Haziran\'a','
 def month_to(month):
     """Yönelme ekli ay adı: 18 Aralık'a, 30 Eylül'e."""
     return MONTHS_TO[month-1]
+def rounded(value,unit):
+    """Hesap ve kart durumlarındaki miktar: süreler yuvarlak (35 sa · 2 sa 45 dk · 47 dk)."""
+    return round_hours(value) if unit=='seconds' else quantity(value,unit)
+def done_share(done,due):
+    """Bugüne kadar gerekenin ne kadarı yapıldı: %7."""
+    if due<=0:return None
+    return whole_percent(min(100,done/due*100),done>=due-1e-9)
 def pace_text(value,unit):
-    """Günlük tempo ("yetişmek için günde ...")."""
-    return quantity(value,unit)
+    """Günlük tempo yaklaşık yazılır: yaklaşık 5,5 sa · yaklaşık 40 dk."""
+    if unit!='seconds':return quantity(value,unit)
+    value=float(value)
+    if value>=3600:
+        text=f'{round(value/1800)/2:.1f}'.rstrip('0').rstrip('.').replace('.',',')
+        return f'yaklaşık {text} sa'
+    return f'yaklaşık {max(5,int(round(value/300))*5)} dk'
 def extra_text(value,unit):
     """Günlük telafi önerisi: süre tam dakikaya yukarı yuvarlanır (en az 1 dk)."""
     return quantity(max(60,math.ceil(float(value)/60)*60),unit) if unit=='seconds' else quantity(value,unit)
@@ -325,8 +337,9 @@ class MainWindow(QMainWindow):
         target=goal['windows']['period']['today_target'] or 0
         if balance<-1e-9:
             advice=f"Her gün +{extra_text(goal['suggestion'],unit)} ile dönem sonunda kapanır" if goal.get('suggestion') else 'Fazla çalıştıkça kapanır'
-            return f'{quantity(-balance,unit)} geride',advice,(FAR_BEHIND if target and -balance>2*target else BEHIND)
-        if balance>1e-9:return f'{quantity(balance,unit)} birikim','Eksik kalan bir günü kapatır',AHEAD
+            period=goal['windows']['period'];share=done_share(period['done'],period['due'])
+            return f'{rounded(-balance,unit)} geride'+(f' · {share}' if share else ''),advice,(FAR_BEHIND if target and -balance>2*target else BEHIND)
+        if balance>1e-9:return f'{rounded(balance,unit)} birikim','Eksik kalan bir günü kapatır',AHEAD
         return ('Yolunda' if goal['windows']['period']['elapsed_days'] else ''),'',ON_TRACK
     def paint_balances(self):
         """Her hedef kartındaki durum etiketi (30 günlük dönemin açığı ya da birikimi) ve öneri satırı."""
@@ -1039,7 +1052,7 @@ class MainWindow(QMainWindow):
     def difference_text(value,unit):
         """Fark: eksi ise geride, artı ise önde."""
         if abs(value)<1e-9 or (unit=='seconds' and abs(value)<60):return 'Yolunda',ON_TRACK
-        return (f'{quantity(value,unit)} önde',AHEAD) if value>0 else (f'{quantity(-value,unit)} geride',BEHIND)
+        return (f'{rounded(value,unit)} önde',AHEAD) if value>0 else (f'{rounded(-value,unit)} geride',BEHIND)
     @staticmethod
     def pace_check(w,unit):
         """Günlük tempo gerçekçi mi? Planın kalan günlerdeki kendi miktarının iki katını ya da (süre için) günde 10 saati aşarsa değil."""
@@ -1063,11 +1076,11 @@ class MainWindow(QMainWindow):
             text,tone=self.difference_text(totals['difference'],'seconds')
             self.account_metrics[0].setText(text);self.account_metrics[0].setStyleSheet(f'color:{tone};')
             self.account_hints[0].setText(f"{totals['goals']} süre hedefinin toplamı")
-            self.account_metrics[1].setText(hours_text(totals['done']));self.account_hints[1].setText(f"hedef {hours_text(totals['target'])}")
-            self.account_metrics[2].setText(hours_text(totals['due']));self.account_hints[2].setText(('gerekenin '+whole_percent(min(100,totals['done']/totals['due']*100),totals['done']>=totals['due'])+'’i yapıldı') if totals['due']>0 else 'henüz biten gün yok')
+            self.account_metrics[1].setText(round_hours(totals['done']));self.account_hints[1].setText(f"hedef {round_hours(totals['target'])}")
+            self.account_metrics[2].setText(round_hours(totals['due']));self.account_hints[2].setText(('gerekenin '+whole_percent(min(100,totals['done']/totals['due']*100),totals['done']>=totals['due'])+'’i yapıldı') if totals['due']>0 else 'henüz biten gün yok')
             # Bu gidişle: biten günlerdeki ortalamayla aralığın sonunda varılacak toplam. Az günle yanıltır.
             if totals['forecast'] is not None and totals['target']>0 and totals.get('elapsed_days',0)>=3:
-                self.account_metrics[3].setText(hours_text(totals['forecast']));self.account_hints[3].setText('şimdiki ortalamanla · hedefin '+whole_percent(min(100,totals['forecast']/totals['target']*100),totals['forecast']>=totals['target']))
+                self.account_metrics[3].setText(round_hours(totals['forecast']));self.account_hints[3].setText('şimdiki ortalamanla · hedefin '+whole_percent(min(100,totals['forecast']/totals['target']*100),totals['forecast']>=totals['target']))
             else:self.account_metrics[3].setText('—');self.account_hints[3].setText('3 gün bitince hesaplanır')
         else:
             for value,hint,text in zip(self.account_metrics,self.account_hints,['—','—','—','—']):value.setText(text);value.setStyleSheet('');hint.setText('')
@@ -1095,7 +1108,10 @@ class MainWindow(QMainWindow):
             elif w['pace_needed'] and realistic:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)}."
             elif w['pace_needed']:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)} gerekir; {warning}"
             else:sentence=f"Bu aralıkta çalışma günü kalmadı; {quantity(w['remaining'],unit)} eksik kaldı."
-            done=label(f"{quantity(w['done'],unit)} / {quantity(w['target'],unit)} yapıldı",'rowhint');box.addWidget(done)
+            share=done_share(w['done'],w['due'])
+            done_line=(f"{share} · {rounded(w['done'],unit)} / {rounded(w['due'],unit)} bugüne kadar gereken · hedef {rounded(w['target'],unit)}"
+                       if share else f"{rounded(w['done'],unit)} / {rounded(w['target'],unit)} yapıldı")
+            done=label(done_line,'rowhint');done.setWordWrap(True);box.addWidget(done)
             if sentence:
                 plan=label(sentence,'rowtitle');plan.setWordWrap(True)
                 if not realistic and w['pace_needed']:plan.setStyleSheet(f'color:{FAR_BEHIND};')

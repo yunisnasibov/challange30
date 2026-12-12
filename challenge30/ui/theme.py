@@ -216,6 +216,19 @@ def hours_text(seconds):
     if hours:return f'{hours} sa {mins:02} dk'
     return f'{mins} dk' if mins or not total else f'{total} sn'
 
+def round_hours(seconds):
+    """Hesap ve kart durumları için yuvarlak süre.
+
+    10 saatten çok: tam saat (35 sa) · 1–10 saat: beşer dakika (2 sa 45 dk) · 1 saatten az: dakika (47 dk).
+    """
+    value=max(0.0,float(seconds))
+    if value>=10*3600:return f'{int(round(value/3600))} sa'
+    if value>=3600-150:
+        steps=int(round(value/300));hours,rest=divmod(steps*5,60)
+        return f'{hours} sa' if not rest else f'{hours} sa {rest:02} dk'
+    if value<=0:return '0 dk'
+    return f'{max(1,int(round(value/60)))} dk'
+
 def percentage(value):
     if value is None:return '—'
     value=min(100,max(0,float(value)))

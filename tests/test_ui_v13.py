@@ -313,7 +313,7 @@ def test_goal_cards_show_the_thirty_day_strip_summary_and_live_progress(desktop)
     texts = [item.text() for item in card.findChildren(QLabel)]
     assert "Günde 10 dk" in texts and "Her gün" in texts
     assert "3 / 4 · 1 telafi" in texts and "30 dk" in texts   # tam gün / geçen gün, dönem toplamı
-    assert "10 dk geride" in texts                            # boş geçen günün açığı
+    assert "10 dk geride · %75" in texts                      # boş geçen günün açığı; gerekenin %75'i yapıldı
     assert window._card_live[work][0].text() == "0 sn / 10 dk"
     assert main_window.MainWindow.target_text(14400, "seconds") == "Günde 4 sa"
     assert main_window.MainWindow.target_text(9000, "seconds") == "Günde 2 sa 30 dk"
@@ -650,7 +650,7 @@ def test_cards_account_page_and_mountain_follow_debt_surplus_and_make_up(desktop
         repo.add_entry(read, today - timedelta(days=back), 1800 + 600)   # her gün 10 dk fazla
     window.refresh()
     # Açık, dönemin kalan 27 çalışma gününe yayılır: 5400 sn / 27 = 200 sn, tam dakikaya yuvarlanır.
-    assert window._goal_cards[work]["state"].text() == "1 sa 30 dk geride"
+    assert window._goal_cards[work]["state"].text() == "1 sa 30 dk geride · %50"
     assert window._goal_cards[work]["advice"].text() == "Her gün +4 dk ile dönem sonunda kapanır"
     assert window._goal_cards[read]["state"].text() == "30 dk birikim"
     assert window._goal_cards[read]["advice"].text() == "Eksik kalan bir günü kapatır"
@@ -661,12 +661,13 @@ def test_cards_account_page_and_mountain_follow_debt_surplus_and_make_up(desktop
     assert window.stack.currentIndex() == 5 and window.account_buttons["month"].isChecked()
     window.account_buttons["period"].click()
     assert window._account_window == "period" and window.account_buttons["period"].isChecked()
-    assert window.account_metrics[0].text() == "1 sa 00 dk geride"   # 1 sa 30 dk açık, 30 dk birikim
+    assert window.account_metrics[0].text() == "1 sa geride"   # 1 sa 30 dk açık, 30 dk birikim (yuvarlak)
     assert window.account_metrics[1].text() == "3 sa 30 dk" and window.account_layout.count() == 2
     rows = [[item.text() for item in window.account_layout.itemAt(i).widget().findChildren(QLabel)] for i in range(2)]
     assert "1 sa 30 dk geride" in rows[0] and "30 dk önde" in rows[1]
+    assert any(text.startswith("%50 · 1 sa 30 dk / 3 sa bugüne kadar gereken") for text in rows[0])
     # Satırda tek cümle durur; diğer sayılar satırın ipucundadır.
-    assert any(text.startswith("Dönem sonuna yetişmek için günde ") for text in rows[0])
+    assert any(text.startswith("Dönem sonuna yetişmek için günde yaklaşık ") for text in rows[0])
     assert not any("açığı kapatmak" in text.lower() for text in rows[0])
     tip = window.account_layout.itemAt(0).widget().toolTip()
     assert "Açığı kapatmak için günde +4 dk" in tip and "Bugüne kadar gereken: 3 sa 00 dk" in tip
