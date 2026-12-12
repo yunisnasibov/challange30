@@ -1130,26 +1130,26 @@ class MainWindow(QMainWindow):
         self.last_week_caption.setText(f"{last['start']:%d.%m} – {last['end']:%d.%m.%Y}" if last else '')
         if not last:self.last_week_layout.addWidget(label('Geçen hafta için kayıt yok. İlk haftan bitince özeti burada görürsün.','muted'))
         else:
-            best=f" · en iyi gün {WEEKDAYS[last['best_day'].weekday()]} ({hours_text(last['best_seconds'])})" if last['best_day'] else ''
-            summary=label(f"Toplam {hours_text(last['total_seconds'])} · {last['full_days']} / {last['goal_days']} tam gün{best}",'soft');summary.setWordWrap(True);self.last_week_layout.addWidget(summary)
+            best=f" · en iyi gün {WEEKDAYS[last['best_day'].weekday()]} ({round_hours(last['best_seconds'])})" if last['best_day'] else ''
+            summary=label(f"Toplam {round_hours(last['total_seconds'])} · {last['full_days']} / {last['goal_days']} tam gün{best}",'soft');summary.setWordWrap(True);self.last_week_layout.addWidget(summary)
             for goal in last['goals']:
                 line=QHBoxLayout();line.setSpacing(10);dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f"background:{goal['color']};border-radius:5px;");line.addWidget(dot)
                 name=label(goal['name'],'rowtitle');name.setMinimumWidth(150);line.addWidget(name)
                 line.addWidget(Bar(goal['done']/goal['target'] if goal['target']>0 else 1,goal['color'],6),1)
-                value=label(f"{quantity(goal['done'],goal['unit'])} / {quantity(goal['target'],goal['unit'])}",'rowhint');value.setMinimumWidth(170);value.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter);line.addWidget(value)
+                value=label(f"{rounded(goal['done'],goal['unit'])} / {rounded(goal['target'],goal['unit'])}",'rowhint');value.setMinimumWidth(170);value.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter);line.addWidget(value)
                 self.last_week_layout.addLayout(line)
         months=data['months'];self.month_table.setRowCount(max(1,len(months)))
         if not months:self.set_cells(self.month_table,0,['Henüz biten ay yok','—','—','—','—',f'{MONTHS[today.month-1]} bitince burada bir satır olur.'])
         for i,month in enumerate(months):
-            gap=month['done_seconds']-month['target_seconds'];mark='Yolunda' if abs(gap)<60 else (('+' if gap>0 else '−')+hours_text(abs(gap)))
-            parts=' · '.join(f"{g['name']} {quantity(g['done'],g['unit'])} / {quantity(g['target'],g['unit'])}" for g in month['goals'])
-            self.set_cells(self.month_table,i,[f"{MONTHS[month['month']-1]} {month['year']}"+(' · sürüyor' if month['current'] else ''),hours_text(month['target_seconds']),hours_text(month['done_seconds']),mark,f"{month['full_days']} / {month['goal_days']}",parts])
+            gap=month['done_seconds']-month['target_seconds'];mark='Yolunda' if abs(gap)<60 else (('+' if gap>0 else '−')+round_hours(abs(gap)))
+            parts=' · '.join(f"{g['name']} {rounded(g['done'],g['unit'])} / {rounded(g['target'],g['unit'])}" for g in month['goals'])
+            self.set_cells(self.month_table,i,[f"{MONTHS[month['month']-1]} {month['year']}"+(' · sürüyor' if month['current'] else ''),round_hours(month['target_seconds']),round_hours(month['done_seconds']),mark,f"{month['full_days']} / {month['goal_days']}",parts])
             if abs(gap)>=60:self.month_table.item(i,3).setForeground(QColor(AHEAD if gap>0 else BEHIND))
         self.month_table.setFixedHeight(42+34*max(1,len(months)))
         periods=data['periods'];self.period_table.setRowCount(max(1,len(periods)))
         if not periods:self.set_cells(self.period_table,0,['Henüz biten dönem yok','—','—','—','—'])
         for i,period in enumerate(periods):
-            self.set_cells(self.period_table,i,[period['name'],f"{period['start']:%d.%m.%Y} – {period['end']:%d.%m.%Y}",quantity(period['target'],period['unit']),quantity(period['done'],period['unit']),f"{period['full_days']} / {period['goal_days']}"+(f" ({period['filled_days']} telafi)" if period['filled_days'] else '')])
+            self.set_cells(self.period_table,i,[period['name'],f"{period['start']:%d.%m.%Y} – {period['end']:%d.%m.%Y}",rounded(period['target'],period['unit']),rounded(period['done'],period['unit']),f"{period['full_days']} / {period['goal_days']}"+(f" ({period['filled_days']} telafi)" if period['filled_days'] else '')])
             self.period_table.item(i,0).setIcon(dot_icon(period['color']))
         self.period_table.setFixedHeight(42+34*max(1,len(periods)))
     def reset_everything(self):
