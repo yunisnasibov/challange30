@@ -19,7 +19,7 @@ from ..timer import TimerEngine
 from .. import __version__
 from ..integrations import asset_path,set_windows_startup,grouped_sessions
 from .theme import (Landscape,ScenicPanel,CompactNumberBox,label,button,panel,duration,amount,percentage,nav_icon,COLORS,
-    whole_percent,shown_percent,shown_amount,hours_text,dot_icon,short_hours)
+    whole_percent,shown_percent,shown_amount,hours_text,dot_icon,short_hours,steps_text,step_place)
 from .dialogs import ChallengeDialog,DayDialog,confirm,info,qdate,pydate
 from .widgets import (HeroBanner,Ring,StepChip,MiniTimer,Toggle,Bar,ColumnBars,GlowCard,Badge,Confetti,Toast,
     SmoothScrollArea)
@@ -230,9 +230,9 @@ class MainWindow(QMainWindow):
         self.week_layout=QHBoxLayout();self.week_layout.setSpacing(6);wrow.addLayout(self.week_layout,3)
         rules=QFrame();rules.setObjectName('tile');rules.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
         rl=QVBoxLayout(rules);rl.setContentsMargins(16,12,16,12);rl.setSpacing(8);rl.addWidget(label('NASIL TIRMANILIR','eyebrow'))
-        for kind,text in (('up','Bütün hedefler bitti: 1 adım yukarı'),('filled','Eksik gün sonradan doldu: o da 1 adım'),('stay','Bir kısmı yapıldı: yerinde kalırsın'),('down','Hiç çalışılmadı: 1 adım geri (başlangıçtan aşağı inilmez)')):
+        for kind,text in (('up','Bütün hedefler bitti: 1 adım yukarı'),('partial','Bazıları bitti: her biten hedef adımın bir payı (4 hedefte ¼ adım)'),('stay','Çalıştın ama hiçbiri bitmedi: yerinde kalırsın'),('down','Hiç çalışılmadı: 1 adım geri (başlangıçtan aşağı inilmez)')):
             r=QHBoxLayout();r.setSpacing(10);r.addWidget(StepChip(kind,26));rule=label(text);rule.setWordWrap(True);r.addWidget(rule,1);rl.addLayout(r)
-        hint=label('Fazla çalıştığın süre aynı hedefin en eski eksik gününü doldurur; boşluk yoksa birikim olarak kalır. Dinlenme günü de bir adım sayılır.','muted');hint.setWordWrap(True);rl.addWidget(hint)
+        hint=label('Fazla çalıştığın süre aynı hedefin en eski eksik gününü doldurur; dolan gün de sayılır. Boşluk yoksa birikim olarak kalır. Dinlenme günü de bir adım sayılır.','muted');hint.setWordWrap(True);rl.addWidget(hint)
         wrow.addWidget(rules,2);w.addLayout(wrow);body.addWidget(week)
         badges,bl=panel();bl.setSpacing(12);bhead=QHBoxLayout();bhead.setSpacing(12);bhead.addWidget(label('Rozetler','subtitle'));self.badge_caption=label('','muted');bhead.addWidget(self.badge_caption);bhead.addStretch();bl.addLayout(bhead)
         self.badge_layout=QHBoxLayout();self.badge_layout.setSpacing(6);bl.addLayout(self.badge_layout);body.addWidget(badges)
@@ -387,17 +387,20 @@ class MainWindow(QMainWindow):
         if climb['start'] is None:title,sub='İlk hedefini ekle.','Hedef ekleyince tırmanış başlar.'
         elif climb['start']>today:title,sub='Tırmanış yakında başlıyor.',f"İlk gün: {climb['start']:%d.%m.%Y}"
         elif climb['summit']:title,sub='Zirvedesin!','30 adımın hepsini çıktın. İstersen yeni bir 30 gün başlat.';restartable=True
-        elif climb['finished']:title,sub=f'Dönem bitti: {position}. adımda kaldın.','Yeni bir 30 günle tırmanışa baştan başlayabilirsin.';restartable=True
+        elif climb['finished']:title,sub=f'Dönem bitti: {step_place(position)}da kaldın.','Yeni bir 30 günle tırmanışa baştan başlayabilirsin.';restartable=True
         else:
             last=climb['days'][-1] if climb['days'] else None
             stepped=bool(last) and last['date']==today and last['outcome'] in ('up','rest') and last['delta']>0
-            if fell:title,sub='Dün 1 adım geri indin.','Dün hiç çalışmadın. Bugün bütün hedefleri bitirirsen yeniden tırmanırsın; fazladan çalıştığın süre dünün boşluğunu doldurur ve o adımı geri getirir.'
+            partly=bool(last) and last['date']==today and last['outcome']=='partial' and last['delta']>0
+            if fell:title,sub='Dün 1 adım geri indin.','Dün hiç çalışmadın. Bugün biten her hedef seni yeniden yukarı taşır; fazladan çalıştığın süre dünün boşluğunu doldurur ve o adımı geri getirir.'
             elif position==0 and not stepped:
                 title='Başlangıçtasın.'
-                sub='Bugün bütün hedeflerini bitir, ilk adımını at.' if climb['pace']==0 else 'Bu dönemde henüz tam bir günün olmadı. Bugün bütün hedeflerini bitirirsen ilk adımı atarsın.'
+                sub='Bugün bitirdiğin her hedef seni yukarı taşır; hepsini bitirirsen tam bir adım atarsın.'
             else:
-                title=f'Zirveye {total-position} adım kaldı.'
-                sub='Bugünün adımını attın. Yarın devam.' if stepped else 'Bugün bütün hedefleri bitir, bir adım daha çık.'
+                title=f'Zirveye {steps_text(total-position)} adım kaldı.'
+                if stepped:sub='Bugünün adımını attın. Yarın devam.'
+                elif partly:sub=f"Bugün {last['met']} / {last['goals']} hedef bitti: {steps_text(last['delta'])} adım çıktın. Kalanları da bitirirsen tam bir adım olur."
+                else:sub='Bugün biten her hedef seni biraz yukarı taşır; hepsi bitince tam bir adım.'
             if climb['out_of_reach']:
                 restartable=True
                 sub=('Dün hiç çalışmadın. ' if fell else '')+f"Zirve bu dönemde artık yetişmiyor: kalan {climb['days_left']} günde en fazla {climb['reachable']}. adıma çıkabilirsin. İstersen bugünden temiz bir 30 gün başlat."
@@ -422,7 +425,7 @@ class MainWindow(QMainWindow):
             current=entry['date']==today;day_label=label('Bugün' if current else SHORT_DAYS[entry['date'].weekday()])
             day_label.setAlignment(Qt.AlignmentFlag.AlignHCenter);day_label.setToolTip(f"{entry['date']:%d.%m.%Y}")
             if current:day_label.setStyleSheet('font-weight:800;')
-            caption=label('boş gün' if kind=='empty' else ('dinlenme +1' if kind=='rest' and entry['delta']>0 else captions.get(entry['outcome'],'−1 adım')),'muted');caption.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            caption=label('boş gün' if kind=='empty' else ('dinlenme +1' if kind=='rest' and entry['delta']>0 else (f"+{steps_text(entry['delta'])} adım" if kind=='partial' else captions.get(entry['outcome'],'−1 adım'))),'muted');caption.setAlignment(Qt.AlignmentFlag.AlignHCenter)
             column.addWidget(day_label);column.addWidget(caption);column.addStretch();self.week_layout.addLayout(column,1)
     def restart_climb(self):
         """Etkin bütün hedefler için bugünden yeni bir 30 günlük dönem başlatır."""
@@ -1322,7 +1325,7 @@ class MainWindow(QMainWindow):
             completion_text='Uygun hedef yok' if result['completion'] is None else shown_percent(result['completion'])
             lines=[f"{'✓' if is_complete(d.get('completion')) else '–'} {d['name']}: {amount(d['actual'],d['unit'])}"+('' if d['unit']=='check' else f" / {amount(d['target'],d['unit'])}") for d in result['details'] if d.get('eligible')]
             step=next((e for e in (self._climb or {}).get('days',[]) if e['date']==day),None)
-            moved={'up':'Dağda 1 adım yukarı çıktın.','bonus':'Dağda 2 adım birden çıktın.','stay':'Dağda yerinde kaldın.','rest':'Dinlenme günü: dağdaki yerin değişmedi.'}.get(step['outcome'],'Dağda 1 adım geri indin.' if step['delta']<0 else 'Başlangıçta kaldın.') if step else ''
+            moved={'up':'Dağda 1 adım yukarı çıktın.','filled':'Dağda 1 adım yukarı çıktın.','partial':f"Dağda {steps_text(step['delta'])} adım çıktın.",'stay':'Dağda yerinde kaldın.','rest':'Dinlenme günü: dağda 1 adım ilerledin.'}.get(step['outcome'],'Dağda 1 adım geri indin.' if step['delta']<0 else 'Başlangıçta kaldın.') if step else ''
             info(self,'Gün Tamamlandı',f"{day:%d.%m.%Y}\n"+('\n'.join(lines)+'\n\n' if lines else '')+f"Günlük tamamlama: {completion_text}\nGerçek çalışma: {duration(result['actual_seconds'])}\nHedef üstü: {duration(result['extra_seconds'])}"+(f"\n{moved}" if moved else '')+f"\n\nUygulama {self.workday.logical_day(datetime.now()):%d.%m.%Y} gününe geçti.")
         except Exception as exc:self.refresh();info(self,'Gün Kapatılamadı',str(exc))
     def tick(self):

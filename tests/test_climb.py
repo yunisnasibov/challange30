@@ -46,9 +46,10 @@ def test_full_partial_and_empty_days_move_the_climber(world):
             repo.add_entry(read, day, pages)
     on(5)
     result = stats.climb()
-    assert outcomes(result) == ["up", "stay", "down", "up", "up", "open"]
-    assert [d["position"] for d in result["days"]] == [1, 1, 0, 1, 2, 2]
-    assert result["position"] == 2 and result["pace"] == 5 and result["total"] == CLIMB_STEPS
+    # İkinci gün iki hedeften biri (okuma) bitti: yarım adım.
+    assert outcomes(result) == ["up", "partial", "down", "up", "up", "open"]
+    assert [d["position"] for d in result["days"]] == [1, 1.5, 0.5, 1.5, 2.5, 2.5]
+    assert result["position"] == 2.5 and result["pace"] == 5 and result["total"] == CLIMB_STEPS
     assert result["last_outcome"] == "up" and not result["fell_yesterday"]
     assert result["start"] == START and not result["finished"] and not result["summit"]
 
@@ -136,8 +137,8 @@ def test_surplus_stays_with_its_own_goal(world):
     repo.add_entry(read, START + timedelta(days=1), 10)
     on(2)
     result = stats.climb()
-    # Day 0 misses its pages; extra hours of another goal cannot fill them.
-    assert outcomes(result) == ["stay", "up", "open"] and result["position"] == 1
+    # Day 0 misses its pages; extra hours of another goal cannot fill them (only the met goal counts: half a step).
+    assert outcomes(result) == ["partial", "up", "open"] and result["position"] == 1.5
     repo.add_entry(read, START + timedelta(days=2), 20)
     repo.add_entry(work, START + timedelta(days=2), 3600)
     assert outcomes(stats.climb()) == ["filled", "up", "up"]
@@ -255,3 +256,25 @@ def test_achievements_follow_full_days_streaks_hours_and_the_climb(world):
     repo.add_entry(work, START + timedelta(days=6), 7200 * 2)       # 6. gün iki katı: 5. günün boşluğunu doldurur
     on(7)
     assert {b["key"]: b for b in stats.achievements()}["comeback"]["earned"]
+
+
+def test_each_finished_goal_is_its_share_of_a_step(world):
+    repo, stats, on = world
+    ids = [repo.add_challenge(f"Hedef {n}", "seconds", 600, START) for n in range(4)]
+    repo.add_entry(ids[0], START, 600)                          # 1/4
+    for cid in ids[:3]:
+        repo.add_entry(cid, START + timedelta(days=1), 600)     # 3/4
+    repo.add_entry(ids[0], START + timedelta(days=2), 300)      # çalıştı ama hiçbiri bitmedi
+    on(3)
+    result = stats.climb()
+    assert outcomes(result) == ["partial", "partial", "stay", "open"]
+    assert [d["position"] for d in result["days"]] == [0.25, 1.0, 1.0, 1.0]
+    assert [d["met"] for d in result["days"][:3]] == [1, 3, 0]
+    # Bugün bir hedef bitince çeyrek adım hemen görünür; gün yine açık sayılır.
+    repo.add_entry(ids[1], START + timedelta(days=3), 600)
+    today = stats.climb()
+    assert today["days"][-1]["outcome"] == "partial" and today["position"] == 1.25
+    assert today["last_outcome"] == "stay"
+    # Kalan günler hesabı bugünü bir kez sayar.
+    assert today["days_left"] == CLIMB_STEPS - 3
+    assert today["makeup_days"] == max(0, -(-(CLIMB_STEPS - 1.0 - today["days_left"]) // 1))

@@ -331,16 +331,21 @@ class StatsService:
 
         * every eligible goal met on the day       -> one step up ("up")
         * met later by surplus work (telafi)       -> one step up ("filled")
+        * some of the goals met                    -> that share of a step ("partial"):
+                                                      with four goals each finished goal is a quarter step
         * a planned rest day                       -> one step up ("rest")
-        * some work, not everything finished       -> stays in place ("stay")
+        * some work, no goal finished              -> stays in place ("stay")
         * no work at all                           -> one step back ("down")
+
+        Positions can therefore be fractional (4.25 steps); they are rounded
+        to 1/1000 to keep float noise out of comparisons.
 
         Surplus work fills the oldest unfinished days of the same goal (see
         ``_Calculation.credits``), so a day that cost a step can later become a
         step. Rest days count because they are part of the plan; without them a
         six-day week could never reach the summit. Days without any goal are
-        skipped. The still-open current workday counts once it is fully met and
-        is otherwise reported as "open".
+        skipped. The still-open current workday counts the goals already met
+        ("partial" or "up") and is otherwise reported as "open".
         """
         today = _date(as_of) if as_of is not None else self._today()
         with self.repo.lock:
@@ -374,6 +379,10 @@ class StatsService:
                 pace += 1
                 position += 1
                 outcome = "up" if result["complete"] else "filled"
+            elif (met := sum(1 for d in result["details"] if d["eligible"] and is_complete(d["credited"]))):
+                pace += 1
+                position += met / result["eligible"]
+                outcome = "partial"
             elif is_open:
                 outcome = "open"
             else:
@@ -386,30 +395,38 @@ class StatsService:
                     outcome = "down"
                     position -= 1
             pace = min(CLIMB_STEPS, pace)
-            position = max(0, min(position, pace, CLIMB_STEPS))
-            days.append({"date": day, "outcome": outcome, "delta": position - before,
-                         "position": position})
-        settled = [d for d in days if d["outcome"] not in ("rest", "open")]
+            position = round(max(0, min(position, pace, CLIMB_STEPS)), 3)
+            days.append({"date": day, "outcome": outcome, "delta": round(position - before, 3),
+                         "position": position, "met": sum(1 for d in result["details"] if d["eligible"] and is_complete(d["credited"])),
+                         "goals": result["eligible"]})
+        def day_open(entry):
+            # Bugün henüz bitmedi: bir kısmı tamamlanmış olsa da kalan hedefler hâlâ yapılabilir.
+            return entry["outcome"] == "open" or (entry["outcome"] == "partial" and entry["date"] == calculation.today
+                                                  and entry["date"] not in calculation.closed)
+        settled = [d for d in days if d["outcome"] not in ("rest", "open") and not (d["date"] == today and day_open(d))]
         last_outcome = settled[-1]["outcome"] if settled else None
         # Başlangıçtayken boş geçen gün bir düşüş değildir: inilecek adım yoktur.
         fell_yesterday = bool(settled) and settled[-1]["delta"] < 0 and \
             settled[-1]["date"] == today - timedelta(days=1)
-        open_today = bool(days) and days[-1]["date"] == today and days[-1]["outcome"] == "open"
+        open_today = bool(days) and days[-1]["date"] == today and day_open(days[-1])
         days_left = max(0, (end - today).days) + (1 if open_today else 0)
+        # Bugün kısmen tamamlandıysa o pay hâlâ büyüyebilir: kalan günler içinde bir kez sayılır.
+        today_gain = days[-1]["delta"] if open_today and days[-1]["outcome"] == "partial" else 0.0
+        today_paced = 1 if open_today and days[-1]["outcome"] == "partial" else 0
         # Eksik günler sonradan doldurulabildiği için geçen her gün hâlâ bir adım olabilir.
-        reachable = max(position, min(CLIMB_STEPS, pace + days_left))
+        reachable = max(position, min(CLIMB_STEPS, pace - today_paced + days_left))
         finished = today > end
         # Tahmin: şimdiye kadarki tempoyla dönem sonunda varılacak adım.
         forecast = None
         if pace >= 3 and not finished:
-            forecast = max(position, min(CLIMB_STEPS, int(round(position + position / pace * days_left))))
+            forecast = max(int(position), min(CLIMB_STEPS, int(round(position + position / pace * days_left))))
         return {"position": position, "total": CLIMB_STEPS, "pace": pace, "start": start, "end": end,
                 "days": days, "last_outcome": last_outcome, "fell_yesterday": fell_yesterday,
                 "days_left": days_left, "reachable": reachable,
                 "out_of_reach": not finished and reachable < CLIMB_STEPS,
                 "forecast": forecast, "filled_days": sum(d["outcome"] == "filled" for d in days),
                 # Zirve için telafi edilmesi gereken eksik gün sayısı (kalan günler tek başına yetmiyorsa).
-                "makeup_days": 0 if finished else max(0, CLIMB_STEPS - position - days_left),
+                "makeup_days": 0 if finished else max(0, math.ceil(CLIMB_STEPS - (position - today_gain) - days_left - 1e-9)),
                 "finished": finished, "summit": position >= CLIMB_STEPS, "today": today}
 
     def credit_map(self) -> dict[tuple[int, date], float]:

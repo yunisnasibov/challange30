@@ -197,6 +197,19 @@ def shown_amount(value, unit):
     if unit=='seconds' and 0<float(value)<1:return '0 sn'
     return amount(value,unit)
 
+def steps_text(value):
+    """Dağdaki adım sayısı: 4 · 4¼ · 4½ · 4¾; başka kesirler bir ondalıkla (1,3)."""
+    value=max(0.0,round(float(value),3));whole=int(value);part=round(value-whole,3)
+    if part==0:return str(whole)
+    mark={0.25:'¼',0.5:'½',0.75:'¾'}.get(part)
+    if mark:return (str(whole) if whole else '')+mark
+    return f'{value:.1f}'.replace('.',',')
+
+def step_place(value):
+    """"4. adım" (tam) ya da "4¼ adım" (kesirli)."""
+    text=steps_text(value)
+    return f'{text}. adım' if float(value)==int(float(value)) else f'{text} adım'
+
 def hours_text(seconds):
     """Toplam süreler için kısa yazım: 37 sa 40 dk, 18 dk, 0 dk."""
     total=max(0,int(float(seconds)));hours,rem=divmod(total,3600);mins=rem//60

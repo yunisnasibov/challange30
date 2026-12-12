@@ -10,6 +10,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QLinearGradient
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
+from .theme import step_place
 ACCENT = '#5FE0C2'
 ROSE = '#FF9FB0'
 INK = '#070B12'
@@ -130,7 +131,7 @@ class HeroBanner(QWidget):
 
     def set_climb(self, position, total=30, fell_from=None):
         self.total = max(1, int(total))
-        self.position = max(0, min(self.total, int(position)))
+        self.position = max(0.0, min(float(self.total), round(float(position), 3)))
         self.fell_from = int(fell_from) if fell_from is not None else None
         self.update()
 
@@ -216,7 +217,7 @@ class HeroBanner(QWidget):
         painter.drawPolyline(line(here, 1.0))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(255, 255, 255, 185))
-        for step in range(position + 1, total):
+        for step in range(math.floor(position) + 1, total):
             if step not in CAMPS:
                 painter.drawEllipse(place(trail_point(step / total)), 2.6, 2.6)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -300,7 +301,7 @@ class HeroBanner(QWidget):
         painter.setBrush(QColor('#FFFFFF'))
         painter.drawEllipse(spot, 9, 9)
         font = _font(14, QFont.Weight.ExtraBold)
-        label = 'Zirvedesin' if position >= total else ('Başlangıçtasın' if position == 0 else f'Buradasın · {position}. adım')
+        label = 'Zirvedesin' if position >= total else ('Başlangıçtasın' if position == 0 else f'Buradasın · {step_place(position)}')
         width = QFontMetricsF(font).horizontalAdvance(label) + 30
         left = max(8.0, min(spot.x() - width / 2, self.width() - width - 8))
         box = QRectF(left, spot.y() - 62, width, 32)
@@ -398,7 +399,7 @@ class StepChip(QWidget):
         centre = size / 2
         circle = QRectF(1.5, 1.5, size - 3, size - 3)
         fill = {'up': ACCENT, 'bonus': ACCENT, 'filled': '#7AA8FF', 'down': ROSE, 'stay': '#2A3644',
-                'empty': '#2B1F29'}.get(self.kind)
+                'empty': '#2B1F29', 'partial': '#1F4A42'}.get(self.kind)
         if fill:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(fill))
@@ -416,9 +417,9 @@ class StepChip(QWidget):
         stroke = max(2.0, size / 13.0)
         reach = size * .2
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        if self.kind in ('up', 'bonus', 'filled', 'down'):
+        if self.kind in ('up', 'bonus', 'filled', 'down', 'partial'):
             sign = 1 if self.kind == 'down' else -1
-            ink = {'down': '#3A0D18', 'filled': '#0B1B3A'}.get(self.kind, '#06231D')
+            ink = {'down': '#3A0D18', 'filled': '#0B1B3A', 'partial': ACCENT}.get(self.kind, '#06231D')
             painter.setPen(_round_pen(ink, stroke))
             tips = [0.0] if self.kind != 'bonus' else [-reach * .45, reach * .55]
             if self.kind != 'bonus':
