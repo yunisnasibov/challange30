@@ -132,7 +132,7 @@ class HeroBanner(QWidget):
     def set_climb(self, position, total=30, fell_from=None):
         self.total = max(1, int(total))
         self.position = max(0.0, min(float(self.total), round(float(position), 3)))
-        self.fell_from = int(fell_from) if fell_from is not None else None
+        self.fell_from = round(float(fell_from), 3) if fell_from is not None else None
         self.update()
 
     def mapping(self):

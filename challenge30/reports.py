@@ -357,7 +357,7 @@ class StatsService:
                 "ORDER BY q.start_date DESC,q.id DESC LIMIT 1)").fetchone()
         start = _date(row[0]) if row and row[0] else None
         empty = {"position": 0, "total": CLIMB_STEPS, "pace": 0, "start": start, "end": None,
-                 "days": [], "last_outcome": None, "fell_yesterday": False,
+                 "days": [], "last_outcome": None, "fell_yesterday": False, "fell_by": 0.0,
                  "days_left": CLIMB_STEPS, "reachable": CLIMB_STEPS, "out_of_reach": False,
                  "forecast": None, "filled_days": 0, "makeup_days": 0,
                  "finished": False, "summit": False, "today": today}
@@ -424,6 +424,8 @@ class StatsService:
             forecast = max(int(position), min(CLIMB_STEPS, int(round(position + position / pace * days_left))))
         return {"position": position, "total": CLIMB_STEPS, "pace": pace, "start": start, "end": end,
                 "days": days, "last_outcome": last_outcome, "fell_yesterday": fell_yesterday,
+                # Dün ne kadar inildi (başlangıçta tabana çarpınca 1 adımdan az olabilir).
+                "fell_by": -settled[-1]["delta"] if fell_yesterday else 0.0,
                 "days_left": days_left, "reachable": reachable,
                 "out_of_reach": not finished and reachable < CLIMB_STEPS,
                 "forecast": forecast, "filled_days": sum(d["outcome"] == "filled" for d in days),

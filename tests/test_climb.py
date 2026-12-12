@@ -278,3 +278,12 @@ def test_each_finished_goal_is_its_share_of_a_step(world):
     # Kalan günler hesabı bugünü bir kez sayar.
     assert today["days_left"] == CLIMB_STEPS - 3
     assert today["makeup_days"] == max(0, -(-(CLIMB_STEPS - 1.0 - today["days_left"]) // 1))
+
+
+def test_a_fall_that_hits_the_bottom_reports_how_far_it_really_went(world):
+    repo, stats, on = world
+    ids = [repo.add_challenge(f"Hedef {n}", "seconds", 600, START) for n in range(4)]
+    repo.add_entry(ids[0], START, 600)                          # ¼ adım
+    on(2)                                                       # dün (START+1) hiç çalışılmadı
+    result = stats.climb()
+    assert result["fell_yesterday"] and result["fell_by"] == 0.25 and result["position"] == 0

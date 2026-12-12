@@ -402,7 +402,8 @@ class MainWindow(QMainWindow):
         """Dağdaki konum, başlık ve son 7 günün adımları."""
         today=self.workday.logical_day(datetime.now());climb=self.stats.climb(as_of=today);self._climb=climb
         position,total=climb['position'],climb['total'];fell=climb['fell_yesterday'] and position<total
-        self.hero.set_climb(position,total,position+1 if fell else None)
+        fell_by=climb.get('fell_by') or 1
+        self.hero.set_climb(position,total,position+fell_by if fell else None)
         restartable=False
         if climb['start'] is None:title,sub='İlk hedefini ekle.','Hedef ekleyince tırmanış başlar.'
         elif climb['start']>today:title,sub='Tırmanış yakında başlıyor.',f"İlk gün: {climb['start']:%d.%m.%Y}"
@@ -412,7 +413,7 @@ class MainWindow(QMainWindow):
             last=climb['days'][-1] if climb['days'] else None
             stepped=bool(last) and last['date']==today and last['outcome'] in ('up','rest') and last['delta']>0
             partly=bool(last) and last['date']==today and last['outcome']=='partial' and last['delta']>0
-            if fell:title,sub='Dün 1 adım geri indin.','Dün hiç çalışmadın. Bugün biten her hedef seni yeniden yukarı taşır; fazladan çalıştığın süre dünün boşluğunu doldurur ve o adımı geri getirir.'
+            if fell:title,sub=f'Dün {steps_text(fell_by)} adım geri indin.','Dün hiç çalışmadın. Bugün biten her hedef seni yeniden yukarı taşır; fazladan çalıştığın süre dünün boşluğunu doldurur ve o adımı geri getirir.'
             elif position==0 and not stepped:
                 title='Başlangıçtasın.'
                 sub='Bugün bitirdiğin her hedef seni yukarı taşır; hepsini bitirirsen tam bir adım atarsın.'
