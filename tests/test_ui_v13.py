@@ -21,8 +21,9 @@ from test_ui import complete_reports, desktop, qt_app, sample  # noqa: F401  (sh
 
 def test_dashboard_builds_goal_cards_banner_and_week_strip(desktop):
     window, repo, clocks, notices = desktop
-    assert [window.nav_group.button(i).text() for i in range(5)] == [
-        "Genel Bakış", "Hedefler", "İstatistikler", "Geçmiş", "Ayarlar"]
+    # Menü: İstatistikler kalktı (bilgisi Hesap'ta), Geçmiş Ayarlar'ın içinden açılır.
+    assert [b.text() for b in window.nav_group.buttons()] == ["Genel Bakış", "Hedefler", "Görevler", "Hesap", "Ayarlar"]
+    assert window.nav_group.button(2) is None and window.nav_group.button(3) is None
     assert window.nav_group.button(5).text() == "Hesap" and window.stack.count() == 7
     assert window.nav_group.button(6).text() == "Görevler"
     assert len(window._goal_cards) == 4 and window.goal_grid.count() == 4
@@ -970,3 +971,42 @@ def test_add_goal_window_can_create_a_weekly_goal(desktop):
     assert [(h["name"], h["per_week"]) for h in repo.list_habits()] == [("Yüzme", 2)]
     assert len(repo.list_challenges()) == 4                                 # süre hedefi eklenmedi
     assert notices == []
+
+
+def test_hesap_shows_weekly_habit_counts_and_settings_opens_history(desktop):
+    window, repo, clocks, notices = desktop
+    today = clocks.wall.date()
+    sport = repo.add_habit("Spor", 3, today - timedelta(days=20), "#78A9FF")
+    repo.set_habit_day(sport, today, True)
+    window.refresh()
+    window.show_page(5)
+    assert window.nav_group.button(5).isChecked()
+    assert window.habit_account_panel.isVisibleTo(window) and window.habit_account_layout.count() == 1
+    card = window.habit_account_layout.itemAt(0).widget()
+    ring = card.findChild(Ring)
+    month = window.habit_summaries()[0]["windows"]["month"]
+    assert ring.text == f"{month['done']}/{month['target']}" and ring.caption == "BU AY · GÜN"
+    texts = [l.text() for l in card.findChildren(QLabel)]
+    assert "Spor" in texts and "Hedefi tutan hafta" in texts
+    window.set_account_window("year")
+    card = window.habit_account_layout.itemAt(0).widget()
+    assert card.findChild(Ring).caption == "BU YIL · GÜN"
+    # Geçmiş menüde değil; Ayarlar'daki düğmeyle açılır ve Ayarlar seçili kalır.
+    window.show_page(4)
+    opener = next(b for b in window.stack.widget(4).findChildren(QPushButton) if b.text().startswith("Aç"))
+    opener.click()
+    assert window.stack.currentIndex() == 3 and window.nav_group.button(4).isChecked()
+    back = next(b for b in window.stack.widget(3).findChildren(QPushButton) if "Ayarlar" in b.text())
+    back.click()
+    assert window.stack.currentIndex() == 4
+    assert notices == []
+
+
+def test_banner_small_fall_is_a_note_not_an_overlapping_ring(qt_app):
+    banner = HeroBanner(trail=True)
+    banner.resize(1400, 430)
+    banner.set_climb(1, 30, fell_from=1.25)
+    image = banner.grab()                                               # çizim hatasız biter
+    assert not image.isNull()
+    banner.set_climb(1, 30, fell_from=6)
+    assert not banner.grab().isNull()

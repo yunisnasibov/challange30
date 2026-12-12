@@ -119,3 +119,23 @@ def test_extra_tables_survive_reopen_backup_check_and_reset(repo, tmp_path):
     again.erase_all()
     assert again.list_habits(True) == [] and again.list_tasks() == []
     again.close()
+
+
+def test_habit_windows_for_hesap(repo):
+    # 19 Kasım'dan beri haftada 3 gün; bugün 12 Aralık cumartesi.
+    habit = repo.add_habit("Spor", 3, date(2026, 11, 19), "#5FE0C2")
+    for day in (date(2026, 11, 19), date(2026, 11, 21), date(2026, 11, 24), date(2026, 11, 26), date(2026, 11, 28),
+                date(2026, 12, 1), date(2026, 12, 3), date(2026, 12, 8), date(2026, 12, 10), date(2026, 12, 12)):
+        repo.set_habit_day(habit, day, True)
+    w = habit_summary(repo.get_habit(habit), repo.habit_days(habit), date(2026, 12, 12))["windows"]
+    assert (w["week"]["done"], w["week"]["target"]) == (3, 3)
+    # Aralık: 31 günde 3×31/7 ≈ 13 gün; 12 güne kadar ≈ 5 gün gerekiyordu, 5 yapıldı.
+    assert (w["month"]["done"], w["month"]["due"], w["month"]["target"], w["month"]["remaining"]) == (5, 5, 13, 8)
+    assert (w["month"]["weeks_hit"], w["month"]["weeks"]) == (1, 2)
+    # Yıl başlangıçtan (19 Kasım) sayılır: 43 günde ≈ 18 gün.
+    assert (w["year"]["done"], w["year"]["target"]) == (10, 18)
+    assert w["period"]["done"] == 10 and w["period"]["start"] == date(2026, 11, 19)
+    # Gelecekte başlayan hedef: henüz aralık yok.
+    later = repo.add_habit("Yüzme", 2, date(2026, 12, 20), "#78A9FF")
+    w = habit_summary(repo.get_habit(later), [], date(2026, 12, 12))["windows"]
+    assert not w["month"]["active"] and w["month"]["target"] == 0

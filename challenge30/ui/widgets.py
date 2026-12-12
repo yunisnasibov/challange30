@@ -227,31 +227,40 @@ class HeroBanner(QWidget):
             painter.setPen(_round_pen(self.accent, 4))
             painter.drawPolyline(line(0.0, here))
         text_option = QTextOption(Qt.AlignmentFlag.AlignCenter)
+        spot_here = place(trail_point(here))
+        fell_note = None
         if self.fell_from is not None and self.fell_from > position:
             lost = min(total, self.fell_from) / total
-            pen = _round_pen(ROSE, 3.5)
-            pen.setDashPattern([1.6, 2.2])
-            painter.setPen(pen)
-            painter.drawPolyline(line(here, lost))
             spot = place(trail_point(lost))
-            painter.setPen(QPen(QColor(ROSE), 2.6))
-            painter.setBrush(QColor('#0A1222'))
-            painter.drawEllipse(spot, 6.5, 6.5)
-            font = _font(12, QFont.Weight.ExtraBold)
-            label = 'dün buradaydın'
-            width = QFontMetricsF(font).horizontalAdvance(label) + 22
-            box = QRectF(spot.x() - 8, spot.y() + 14, width, 24)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(10, 18, 34, 225))
-            painter.drawRoundedRect(box, 12, 12)
-            painter.setPen(QColor(ROSE))
-            painter.setFont(font)
-            painter.drawText(box, label, text_option)
-        # Start of the trail.
+            if math.hypot(spot.x() - spot_here.x(), spot.y() - spot_here.y()) < 70:
+                # Dünkü yer bugünküne çok yakın (ör. ¼ adım): ayrı halka tırmanıcının altında kalıp
+                # bozuk görünür. Onun yerine tırmanıcının altında tek bir not yazılır.
+                fell_note = f'dün {step_place(self.fell_from)}daydın'
+            else:
+                pen = _round_pen(ROSE, 3.5)
+                pen.setDashPattern([1.6, 2.2])
+                painter.setPen(pen)
+                painter.drawPolyline(line(here, lost))
+                painter.setPen(QPen(QColor(ROSE), 2.6))
+                painter.setBrush(QColor('#0A1222'))
+                painter.drawEllipse(spot, 6.5, 6.5)
+                font = _font(12, QFont.Weight.ExtraBold)
+                label = 'dün buradaydın'
+                width = QFontMetricsF(font).horizontalAdvance(label) + 22
+                box = QRectF(spot.x() - width / 2, spot.y() + 14, width, 24)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(10, 18, 34, 225))
+                painter.drawRoundedRect(box, 12, 12)
+                painter.setPen(QColor(ROSE))
+                painter.setFont(font)
+                painter.drawText(box, label, text_option)
+        # Start of the trail (hidden under the climber while still at the start).
         start = place(trail_point(0.0))
-        painter.setPen(QPen(QColor('#0A1222'), 2))
-        painter.setBrush(self.accent)
-        painter.drawEllipse(start, 5, 5)
+        start = place(trail_point(0.0))
+        if math.hypot(start.x() - spot_here.x(), start.y() - spot_here.y()) > 26:
+            painter.setPen(QPen(QColor('#0A1222'), 2))
+            painter.setBrush(self.accent)
+            painter.drawEllipse(start, 5, 5)
         # Summit flag.
         summit = place(trail_point(1.0))
         painter.setPen(_round_pen('#FFFFFF', 2.6))
@@ -313,6 +322,17 @@ class HeroBanner(QWidget):
         painter.setPen(QColor(INK))
         painter.setFont(font)
         painter.drawText(box, label, text_option)
+        if fell_note:
+            font = _font(12, QFont.Weight.ExtraBold)
+            width = QFontMetricsF(font).horizontalAdvance(fell_note) + 22
+            left = max(8.0, min(spot.x() - width / 2, self.width() - width - 8))
+            note = QRectF(left, spot.y() + 30, width, 24)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(10, 18, 34, 225))
+            painter.drawRoundedRect(note, 12, 12)
+            painter.setPen(QColor(ROSE))
+            painter.setFont(font)
+            painter.drawText(note, fell_note, text_option)
 
 
 class Ring(QWidget):

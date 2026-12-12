@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QFormLa
                                QVBoxLayout)
 
 from ..planner import (CATEGORY_COLORS, CATEGORY_NAMES, MONTH_NAMES, due_text, group_tasks, habit_summary,
-                       task_due, task_summary)
+                       habit_week_text, task_due, task_summary)
 from .dialogs import confirm, info
 from .theme import COLORS, button, label, panel
 from .widgets import GlowCard, Ring
@@ -208,10 +208,117 @@ class PlannerMixin:
                 self.toast.announce(f"{habit['name']}: bu haftanın hedefi tamam!")
         self.refresh_planner()
 
+    # ---- Hesap: haftada X gün hedefleri ------------------------------------------------
+    def build_habit_accounts(self, outer):
+        """Hesap'ta süre kartlarının altında: seçili aralıkta kaç gün yapıldı."""
+        frame, box = panel()
+        box.setContentsMargins(20, 16, 20, 10)
+        box.setSpacing(0)
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        head.addWidget(label('Haftada X gün hedefleri', 'subtitle'))
+        head.addWidget(label('Kaç gün yaptığın · dağı ve süre hesabını etkilemez', 'muted'))
+        head.addStretch()
+        box.addLayout(head)
+        box.addSpacing(12)
+        self.habit_account_layout = QGridLayout()
+        self.habit_account_layout.setSpacing(14)
+        box.addLayout(self.habit_account_layout)
+        box.addSpacing(6)
+        self.habit_account_panel = frame
+        outer.addWidget(frame)
+
+    def refresh_habit_accounts(self, key):
+        layout = getattr(self, 'habit_account_layout', None)
+        if layout is None:
+            return
+        self.clear_layout(layout)
+        summaries = self.habit_summaries()
+        self.habit_account_panel.setVisible(bool(summaries))
+        columns = max(2, min(4, len(summaries)))
+        closing = {'week': 'Hafta sonuna kadar', 'month': 'Ay sonuna kadar', 'period': 'Başladığından beri',
+                   'year': 'Yıl sonuna kadar'}[key]
+        caption = {'week': 'BU HAFTA', 'month': 'BU AY', 'period': 'TOPLAM', 'year': 'BU YIL'}[key]
+        for index, summary in enumerate(summaries):
+            w = summary['windows'][key]
+            card = GlowCard(summary['color'])
+            card.setObjectName('glass')
+            card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            box = QVBoxLayout(card)
+            box.setContentsMargins(16, 16, 16, 14)
+            box.setSpacing(7)
+            ring = Ring(112)
+            if w['target'] > 0:
+                ring.set_state(w['done'] / w['target'], f"{w['done']}/{w['target']}", caption + ' · GÜN',
+                               color=summary['color'])
+            else:
+                ring.set_state(0, '—', 'BAŞLAMADI', color=summary['color'])
+            box.addWidget(ring, 0, Qt.AlignmentFlag.AlignHCenter)
+            name = label(summary['name'], 'goalname')
+            name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            name.setWordWrap(True)
+            box.addWidget(name)
+            box.addWidget(self.centered(label(f"Haftada {summary['per_week']} gün", 'rowhint')))
+            rows = [('Yapılan', f"{w['done']} gün")]
+            if key != 'period':
+                rows += [('Bugüne kadar gereken', f"{w['due']} gün"), (closing, f"{w['target']} gün")]
+            rows.append(('Hedefi tutan hafta', f"{w['weeks_hit']} / {w['weeks']}"))
+            figures = QGridLayout()
+            figures.setHorizontalSpacing(10)
+            figures.setVerticalSpacing(3)
+            for row, (title, value) in enumerate(rows):
+                name_cell = label(title, 'rowhint')
+                value_cell = label(value, 'soft' if row else 'rowtitle')
+                name_cell.setWordWrap(True)
+                name_cell.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+                value_cell.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                figures.addWidget(name_cell, row, 0)
+                figures.addWidget(value_cell, row, 1)
+            figures.setColumnStretch(0, 1)
+            box.addLayout(figures)
+            gap = w['done'] - w['due']
+            if not w['active']:
+                text, tone = 'Henüz başlamadı', MUTED
+            elif key == 'period' or gap == 0:
+                text, tone = 'Yolunda', MUTED
+            else:
+                text, tone = (f'{gap} gün önde', ACCENT) if gap > 0 else (f'{-gap} gün geride', AMBER)
+            box.addWidget(pill(text, tone), 0, Qt.AlignmentFlag.AlignHCenter)
+            if key == 'week':
+                sentence = habit_week_text(summary)
+            elif key == 'period':
+                sentence = f"Başlangıç {summary['start']:%d.%m.%Y} · toplam {w['done']} gün"
+            elif w['remaining'] <= 0:
+                sentence = 'Bu aralığın hedefi tamam.'
+            else:
+                sentence = f"{closing.replace(' kadar', '')} {w['remaining']} gün daha."
+            if key in ('period', 'year'):
+                past = [f"{MONTH_NAMES[m['month'] - 1]} {m['count']}" for m in summary['months'][:4]
+                        if key == 'period' or m['year'] == summary['windows']['year']['end'].year]
+                if past:
+                    sentence += '\n' + ' · '.join(past) + ' gün'
+            plan = label(sentence, 'rowhint')
+            plan.setWordWrap(True)
+            plan.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            plan.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            box.addWidget(plan)
+            box.addStretch()
+            card.setToolTip('\n'.join(f'{title}: {value}' for title, value in rows))
+            layout.addWidget(card, index // columns, index % columns)
+        for column in range(4):
+            layout.setColumnStretch(column, 1 if column < columns else 0)
+
+    @staticmethod
+    def centered(widget):
+        widget.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        return widget
+
     def refresh_planner(self):
         """Haftalık hedef kartları ve görevler; zamanlayıcıya dokunmadan yenilenir."""
         self.paint_habit_cards()
         self.refresh_habit_manage()
+        if self.stack.currentIndex() == 5:
+            self.refresh_habit_accounts(self._account_window)
         self.refresh_upcoming()
         if self.stack.currentIndex() == 6:
             self.refresh_tasks()

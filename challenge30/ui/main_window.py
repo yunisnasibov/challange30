@@ -31,6 +31,7 @@ WEEKDAYS=['Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar
 SHORT_DAYS=['Pzt','Sal','Çar','Per','Cum','Cmt','Paz']
 NUMERIC_COLUMNS=('Gerçek Süre','Tamamlama','Tam Gün','Hedef Üstü','İlerleme','Gereken','Yapılan','Fark')
 AHEAD,ON_TRACK,BEHIND,FAR_BEHIND='#5FE0C2','#9AA8B8','#F2C063','#FF9FB0'
+NAV_OWNER={3:4,2:5}      # menüde olmayan sayfa hangi menü düğmesinin altında: Geçmiş → Ayarlar, İstatistikler → Hesap
 def quantity(value,unit):
     """Hesap ve etiketlerde miktar: süre "3 sa 20 dk", işaretle "4 kez", diğerleri kendi birimiyle."""
     if unit=='seconds':return hours_text(value)
@@ -145,7 +146,8 @@ class MainWindow(QMainWindow,PlannerMixin):
         self.stack=QStackedWidget(); self.nav_group=QButtonGroup(self)
         self._fit_timer=QTimer(self);self._fit_timer.setSingleShot(True);self._fit_timer.setInterval(0);self._fit_timer.timeout.connect(self._fit_now)
         # Sayfa numaraları sabittir (sonradan eklenenler: Hesap 5, Görevler 6); menüdeki sıra ayrıca verilir.
-        for title,index in [('Genel Bakış',0),('Hedefler',1),('Görevler',6),('Hesap',5),('İstatistikler',2),('Geçmiş',3),('Ayarlar',4)]:
+        # İstatistikler (2) menüde yok, bilgisi Hesap'ta; Geçmiş (3) Ayarlar'ın içinden açılır.
+        for title,index in [('Genel Bakış',0),('Hedefler',1),('Görevler',6),('Hesap',5),('Ayarlar',4)]:
             b=button(title); b.setObjectName('nav'); b.setCheckable(True); b.clicked.connect(lambda checked=False,i=index:self.show_page(i))
             self.nav_group.addButton(b,index); nav.addWidget(b)
         self.nav_group.button(0).setChecked(True); nav.addStretch()
@@ -841,7 +843,10 @@ class MainWindow(QMainWindow,PlannerMixin):
         dialog.exec()
 
     def build_history(self):
-        _,outer=self.page(); self.heading(outer,'Geçmiş','Kaydedilen oturumlar. Yaptığın düzeltmeler bütün raporlara yansır.')
+        _,outer=self.page()
+        back=button('‹  Ayarlar',lambda checked=False:self.show_page(4));back.setObjectName('ghost');back.setToolTip('Ayarlar sayfasına dön')
+        top=QHBoxLayout();top.addWidget(back);top.addStretch();outer.addLayout(top)
+        self.heading(outer,'Geçmiş','Kaydedilen oturumlar. Yaptığın düzeltmeler bütün raporlara yansır.')
         today=self.workday.logical_day(datetime.now())
         row=QHBoxLayout();row.setSpacing(8);self.history_chips=[]
         for title,days in (('Bugün',1),('Son 7 gün',7),('Son 30 gün',30)):
@@ -982,6 +987,10 @@ class MainWindow(QMainWindow,PlannerMixin):
         self.setting_row(l,'Çalışma ve mola süresi','Önce aralıksız çalışma, sonra mola süresi (dakika).',times)
         self.load_break_settings()
         l.addSpacing(8);self.settings_status=label('Değişiklikler kendiliğinden kaydedilir.','rowhint');l.addWidget(self.settings_status);left.addWidget(f)
+        f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(0);l.addWidget(label('Kayıtlar','subtitle'));l.addSpacing(6)
+        history=button('Aç  ›',lambda checked=False:self.show_page(3));history.setMinimumWidth(92)
+        self.setting_row(l,'Geçmiş oturumlar','Kaydedilen bütün çalışma oturumlarını gör, düzelt, sil ya da elle kayıt ekle.',history,True)
+        right.addWidget(f)
         f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(10);l.addWidget(label('Yedekleme','subtitle'))
         note=QFrame();note.setObjectName('note');note.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True);nl=QVBoxLayout(note);nl.setContentsMargins(14,10,14,10)
         self.backup_status=label('','soft'); self.backup_status.setWordWrap(True);self.backup_status.setStyleSheet('font-size:13px;');nl.addWidget(self.backup_status);l.addWidget(note)
@@ -1034,6 +1043,7 @@ class MainWindow(QMainWindow,PlannerMixin):
         legend=label('Halka: bugüne kadar gerekenin yüzde kaçı yapıldı · ayrıntı için kartın üzerine gel','muted');head.addWidget(legend);head.addStretch();l.addLayout(head);l.addSpacing(12)
         # Genel Bakış'taki gibi halkalı kartlar; sayılar dakikasına kadar tam.
         self.account_layout=QGridLayout();self.account_layout.setSpacing(14);l.addLayout(self.account_layout);l.addSpacing(6);outer.addWidget(f)
+        self.build_habit_accounts(outer)
         f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Geçen hafta','subtitle'));self.last_week_caption=label('','muted');head.addWidget(self.last_week_caption);head.addStretch();l.addLayout(head)
         self.last_week_layout=QVBoxLayout();self.last_week_layout.setSpacing(8);l.addLayout(self.last_week_layout);outer.addWidget(f)
         f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);l.addWidget(label('Geçmiş aylar','subtitle'))
@@ -1140,6 +1150,7 @@ class MainWindow(QMainWindow,PlannerMixin):
             card.setToolTip('\n'.join(details))
             self.account_layout.addWidget(card,index//columns,index%columns)
         for column in range(4):self.account_layout.setColumnStretch(column,1 if column<columns else 0)
+        self.refresh_habit_accounts(key)
         self.clear_layout(self.last_week_layout);last=data['last_week']
         self.last_week_caption.setText(f"{last['start']:%d.%m} – {last['end']:%d.%m.%Y}" if last else '')
         if not last:self.last_week_layout.addWidget(label('Geçen hafta için kayıt yok. İlk haftan bitince özeti burada görürsün.','muted'))
@@ -1547,7 +1558,9 @@ class MainWindow(QMainWindow,PlannerMixin):
             for i,r in enumerate(rows):self.set_cells(self.recent,i,[names.get(r['challenge_id'],'Hedef'),self.timestamp(r['start']),duration(r['seconds']),r.get('note','')])
     def show_page(self,index):
         if self.stack.currentIndex()==4 and index!=4:self.flush_settings()
-        self.stack.setCurrentIndex(index); self.nav_group.button(index).setChecked(True)
+        self.stack.setCurrentIndex(index)
+        owner=self.nav_group.button(NAV_OWNER.get(index,index))
+        if owner:owner.setChecked(True)
         if index==2:self.set_range(); self.refresh_stats()
         elif index==3:self.refresh_history()
         elif index==1:self.refresh_challenges()

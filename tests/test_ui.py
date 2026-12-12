@@ -680,7 +680,7 @@ def test_default_dashboard_and_all_pages_construct_from_persisted_data(desktop):
     for index in range(7):
         window.show_page(index)
         assert window.stack.currentIndex() == index
-        assert window.nav_group.button(index).isChecked()
+        assert window.nav_group.button({2: 5, 3: 4}.get(index, index)).isChecked()
     complete_reports(window)
     assert notices == []
 

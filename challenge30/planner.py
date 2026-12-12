@@ -75,6 +75,33 @@ def habit_summary(habit: dict, done_days: Iterable[date], today: date) -> dict[s
                        "weeks": len(in_month)})
         cursor = following
     months.reverse()
+
+    def window(first: date, last: date) -> dict[str, Any]:
+        """Hesap için bir aralık: yapılan, bugüne kadar gereken ve aralığın sonuna kadar gereken gün."""
+        first = max(first, start)
+        if first > last or first > today:
+            return {"start": first, "end": last, "done": 0, "due": 0, "target": 0, "remaining": 0,
+                    "weeks_hit": 0, "weeks": 0, "active": False}
+        upto = min(today, last)
+
+        def share(end: date) -> int:            # haftada X gün → bu kadar günde kaç gün (yarım yukarı)
+            return int(per_week * ((end - first).days + 1) / 7 + 0.5)
+
+        done = count(first, upto)
+        whole_week = first == this_week and last == this_week + timedelta(days=6)
+        target = per_week if whole_week else share(last)
+        due = min(target, share(upto))
+        inside = [w for w in weeks if first <= w["start"] + timedelta(days=6) and w["start"] <= upto
+                  and (w["finished"] or w["hit"])]
+        return {"start": first, "end": last, "done": done, "due": due, "target": target,
+                "remaining": max(0, target - done), "weeks_hit": sum(w["hit"] for w in inside),
+                "weeks": len(inside), "active": True}
+
+    following_month = (month_first + timedelta(days=32)).replace(day=1)
+    windows = {"week": window(this_week, this_week + timedelta(days=6)),
+               "month": window(month_first, following_month - timedelta(days=1)),
+               "period": window(start, today),
+               "year": window(date(today.year, 1, 1), date(today.year, 12, 31))}
     return {"id": habit["id"], "name": habit["name"], "color": habit["color"], "per_week": per_week,
             "start": start, "today_done": today in days,
             "week": {"start": this_week, "count": week_count, "target": per_week,
@@ -83,7 +110,7 @@ def habit_summary(habit: dict, done_days: Iterable[date], today: date) -> dict[s
             "month": {"name": MONTH_NAMES[today.month - 1], "count": count(month_first, today),
                       "weeks_hit": sum(w["hit"] for w in month_weeks), "weeks": len(month_weeks)},
             "year": {"year": today.year, "count": count(date(today.year, 1, 1), today)},
-            "total": len(days), "streak": streak, "months": months, "weeks": weeks}
+            "total": len(days), "streak": streak, "months": months, "weeks": weeks, "windows": windows}
 
 
 def habit_week_text(summary: dict) -> str:
