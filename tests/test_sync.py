@@ -11,7 +11,9 @@ from challenge30.timer import TimerEngine
 
 class Clock:
     def __init__(self):
-        self.value = datetime(2026, 12, 14, 10, 0, 0)
+        # Senkron saati gerçek saatten çok geride: kayıtların gerçek oluşturulma zamanı (created_at)
+        # her zaman "son almadan sonra" kalır; test hangi saatte ve saat diliminde çalışırsa çalışsın.
+        self.value = datetime(2020, 1, 1, 10, 0, 0)
 
     def __call__(self):
         return self.value
