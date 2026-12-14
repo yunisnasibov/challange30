@@ -680,6 +680,8 @@ def test_cards_account_page_and_mountain_follow_debt_surplus_and_make_up(desktop
     for key in ("week", "month", "year"):
         window.set_account_window(key)
         assert window.account_layout.count() == 2
+        texts = [l.text() for i in range(2) for l in window.account_layout.itemAt(i).widget().findChildren(QLabel)]
+        assert not any("30 gün başlat" in t for t in texts)          # yeni 30 gün önerisi yalnız dönem görünümünde
     # Yıl, dönemin bittiği günde kesilmez: kartlar yıl sonuna kadar, plan aynen sürerse diye sayar.
     texts = [item.text() for item in window.account_layout.itemAt(0).widget().findChildren(QLabel)]
     assert "Yıl sonuna kadar" in texts

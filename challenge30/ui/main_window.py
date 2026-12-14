@@ -1062,14 +1062,15 @@ class MainWindow(QMainWindow,PlannerMixin):
         if abs(value)<1e-9 or (unit=='seconds' and abs(value)<60):return 'Yolunda',ON_TRACK
         return (f'{quantity(value,unit)} önde',AHEAD) if value>0 else (f'{quantity(-value,unit)} geride',BEHIND)
     @staticmethod
-    def pace_check(w,unit):
+    def pace_check(w,unit,key='period'):
         """Günlük tempo gerçekçi mi? Planın kalan günlerdeki kendi miktarının iki katını ya da (süre için) günde 10 saati aşarsa değil."""
         pace=w.get('pace_needed')
         if not pace or not w.get('days_left'):return True,''
         planned=max(0.0,w['target']-w['due'])/w['days_left']
         too_much=(planned>0 and pace>2*planned) or (unit=='seconds' and pace>10*3600)
         if not too_much:return True,''
-        return False,'bu gerçekçi değil. Açığı kovalamak yerine bugünden temiz bir 30 gün başlatabilirsin.'
+        # Yeni 30 gün önerisi yalnız 30 günlük dönem görünümünde anlamlı; hafta, ay ve yılda yazılmaz.
+        return False,'bu gerçekçi değil.'+(' Açığı kovalamak yerine bugünden temiz bir 30 gün başlatabilirsin.' if key=='period' else '')
     def restart_goal(self,challenge_id):
         c=self.repo.get_challenge(challenge_id)
         if c:self.restart_challenge(c)
@@ -1132,7 +1133,7 @@ class MainWindow(QMainWindow,PlannerMixin):
             if key!='period' and plan_end and plan_end<w['end']:
                 # Aralık planın bittiği günden uzun (ör. dönem 18 Aralık'ta bitiyor): sonrası için hedef yok.
                 closing=f"{plan_end.day} {month_to(plan_end.month)} (dönem sonu)"
-            realistic,warning=self.pace_check(w,unit)
+            realistic,warning=self.pace_check(w,unit,key)
             if w['target']<=0:sentence=''
             elif w['remaining']<=0:sentence='Bu aralığın hedefi tamamlandı.'
             elif w['pace_needed'] and realistic:sentence=f"{closing} yetişmek için günde {pace_text(w['pace_needed'],unit)}."
@@ -1142,7 +1143,7 @@ class MainWindow(QMainWindow,PlannerMixin):
             plan.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
             if not realistic and w['pace_needed']:plan.setStyleSheet(f'color:{FAR_BEHIND};font-weight:700;')
             box.addWidget(plan);box.addStretch()
-            if not realistic and w['pace_needed'] and key in ('period','month'):
+            if not realistic and w['pace_needed'] and key=='period':
                 again=button('Yeni 30 gün başlat',lambda checked=False,cid=goal['challenge_id']:self.restart_goal(cid));again.setObjectName('ghost')
                 box.addWidget(again,0,Qt.AlignmentFlag.AlignHCenter)
             details=[f"Yapılan: {quantity(w['done'],unit)}",f"Bugüne kadar gereken: {quantity(w['due'],unit)}",
