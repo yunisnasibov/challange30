@@ -12,8 +12,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QHBoxLayout
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout
 
 from .. import __version__, updater
 from .dialogs import confirm, info
@@ -146,32 +146,39 @@ class UpdateMixin:
         QTimer.singleShot(300, self.quit_app)
 
     # ---- Ayarlar paneli -----------------------------------------------------------------
-    def build_update_panel(self, column):
-        frame, box = panel()
-        box.setContentsMargins(20, 16, 20, 16)
-        box.setSpacing(8)
-        box.addWidget(label('Güncelleme', 'subtitle'))
-        self.update_status = label('', 'soft')
-        self.update_status.setWordWrap(True)
-        box.addWidget(self.update_status)
-        self.update_detail = label('', 'rowhint')
-        self.update_detail.setWordWrap(True)
-        box.addWidget(self.update_detail)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.update_install_button = button('Güncelle ve yeniden başlat', self.start_update)
-        self.update_install_button.setObjectName('primary')
-        self.update_check_button = button('Şimdi denetle', lambda checked=False: self.check_updates(manual=True))
-        row.addWidget(self.update_install_button)
-        row.addWidget(self.update_check_button)
-        row.addStretch()
-        box.addLayout(row)
+    def build_update_panel(self, box):
+        """Ayarlar'daki "Uygulama" kartının güncelleme satırları."""
         self.update_auto = Toggle('Otomatik denetle')
         self.update_auto.setChecked(bool(self.repo.get_setting('update_check', True)))
         self.update_auto.toggled.connect(self.set_update_auto)
-        self.setting_row(box, 'Otomatik denetle', 'Açılışta ve 6 saatte bir GitHub\'da yeni sürüm var mı diye bakar. '
-                                                  'Kapalıyken uygulama internete hiç bağlanmaz.', self.update_auto)
-        column.addWidget(frame)
+        self.setting_row(box, 'Güncellemeleri otomatik denetle', 'Açılışta ve 6 saatte bir GitHub\'da yeni sürüm var mı diye bakar. '
+                                                                 'Kapalıyken uygulama internete hiç bağlanmaz.', self.update_auto, True)
+        frame = QFrame()
+        frame.setObjectName('row')
+        frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        inner = QVBoxLayout(frame)
+        inner.setContentsMargins(0, 12, 0, 12)
+        inner.setSpacing(6)
+        head = QHBoxLayout()
+        title = label('Güncelleme', 'setname')
+        title.setStyleSheet('font-size:16px;font-weight:600;')
+        head.addWidget(title)
+        head.addStretch()
+        self.update_check_button = button('Şimdi denetle', lambda checked=False: self.check_updates(manual=True))
+        self.update_check_button.setObjectName('outline')
+        head.addWidget(self.update_check_button)
+        inner.addLayout(head)
+        self.update_status = label('', 'soft')
+        self.update_status.setWordWrap(True)
+        self.update_status.setStyleSheet('font-size:13px;')
+        inner.addWidget(self.update_status)
+        self.update_detail = label('', 'rowhint')
+        self.update_detail.setWordWrap(True)
+        inner.addWidget(self.update_detail)
+        self.update_install_button = button('Güncelle ve yeniden başlat', self.start_update)
+        self.update_install_button.setObjectName('primary')
+        inner.addWidget(self.update_install_button, 0, Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(frame)
 
     def set_update_auto(self, on):
         self.repo.set_setting('update_check', bool(on))

@@ -255,20 +255,39 @@ class Repository:
                               (key, encoded))
 
     @staticmethod
-    def _challenge(row: sqlite3.Row) -> dict:
+    def _challenge(row: sqlite3.Row, icons: dict | None = None) -> dict:
         result = dict(row)
         result["archived"] = bool(result["archived"])
+        result["icon"] = (icons or {}).get(str(result["id"]), "")
         return result
 
     def list_challenges(self, include_archived: bool = False) -> list[dict]:
         with self.lock:
             rows = self.conn.execute("SELECT * FROM challenges" + ("" if include_archived else " WHERE archived=0") + " ORDER BY id").fetchall()
-            return [self._challenge(row) for row in rows]
+            icons = self.goal_icons()
+            return [self._challenge(row, icons) for row in rows]
 
     def get_challenge(self, challenge_id: int) -> dict | None:
         with self.lock:
             row = self.conn.execute("SELECT * FROM challenges WHERE id=?", (challenge_id,)).fetchone()
-            return self._challenge(row) if row else None
+            return self._challenge(row, self.goal_icons()) if row else None
+
+    def goal_icons(self) -> dict:
+        """Hedeflerin seçilen ikonları (ayar olarak: tablo şeması değişmez, eski sürümler dosyayı yine açar)."""
+        try:
+            row = self.conn.execute("SELECT value FROM settings WHERE key='goal_icons'").fetchone()
+            value = json.loads(row["value"]) if row else {}
+        except (sqlite3.Error, ValueError, TypeError):
+            return {}
+        return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
+
+    def set_goal_icon(self, challenge_id: int, icon: str | None) -> None:
+        icons = self.goal_icons()
+        if icon:
+            icons[str(int(challenge_id))] = str(icon)[:40]
+        else:
+            icons.pop(str(int(challenge_id)), None)
+        self.set_setting('goal_icons', icons)
 
     def _require_challenge(self, challenge_id: int) -> dict:
         row = self.get_challenge(challenge_id)

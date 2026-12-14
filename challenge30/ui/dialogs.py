@@ -68,13 +68,42 @@ class ChallengeDialog(QDialog):
             if self.color.findData(challenge['color'])<0:self.color.addItem('Mevcut renk',challenge['color'])
             self.color.setCurrentIndex(self.color.findData(challenge['color']))
         form.addRow('Vurgu rengi',self.color)
+        # İkon: kartlarda hedefin yanında görünür. Seçilmezse adından tahmin edilir.
+        from .icons import GOAL_ICONS,GOAL_ICON_NAMES,guess_icon,icon as make_icon
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QButtonGroup,QGridLayout,QToolButton,QWidget
+        self.icon_box=QWidget();grid=QGridLayout(self.icon_box);grid.setContentsMargins(0,0,0,0);grid.setSpacing(6)
+        self.icon_group=QButtonGroup(self.icon_box);self.icon_group.setExclusive(True);self.icon_buttons={}
+        chosen=(challenge or {}).get('icon') or ''
+        self._icon_touched=bool(chosen)
+        for index,name in enumerate(GOAL_ICONS):
+            b=QToolButton();b.setCheckable(True);b.setIcon(make_icon(name,'#EEF2F6',22));b.setIconSize(QSize(22,22));b.setFixedSize(40,40)
+            b.setToolTip(GOAL_ICON_NAMES.get(name,name));b.setAccessibleName(GOAL_ICON_NAMES.get(name,name))
+            b.setStyleSheet('QToolButton {background:#0B1220;border:1px solid #243041;border-radius:10px;} QToolButton:hover {border-color:#5FE0C2;} QToolButton:checked {background:rgba(95,224,194,40);border:1.5px solid #5FE0C2;}')
+            b.clicked.connect(lambda checked=False:setattr(self,'_icon_touched',True))
+            self.icon_group.addButton(b);self.icon_buttons[name]=b;grid.addWidget(b,index//8,index%8)
+        self.pick_icon(chosen or guess_icon(challenge['name'] if challenge else ''))
+        self.name.textChanged.connect(lambda text:None if self._icon_touched else self.pick_icon(guess_icon(text)))
+        rows=(len(GOAL_ICONS)+7)//8;self.icon_box.setMinimumHeight(rows*40+(rows-1)*6);self.icon_box.setMinimumWidth(8*40+7*6)
+        form.addRow('İkon',self.icon_box)
         self.unit.currentIndexChanged.connect(self.update_unit); self.update_unit()
         self.kind.currentIndexChanged.connect(self.update_kind); self.update_kind()
         self._initial_unit=self.unit.currentData(); self._initial_target_value=self.target.value()
         self._initial_weekdays=[i for i,c in enumerate(self.weekdays) if c.isChecked()]
         if restart:
-            self.name.setEnabled(False); self.unit.setEnabled(False); self.target.setEnabled(False); self.color.setEnabled(False)
+            self.name.setEnabled(False); self.unit.setEnabled(False); self.target.setEnabled(False); self.color.setEnabled(False); self.icon_box.setEnabled(False)
         row=QHBoxLayout(); row.setSpacing(8); row.addStretch(); row.addWidget(button('Vazgeç',self.reject)); row.addWidget(button('Kaydet',self.save,True)); outer.addSpacing(4); outer.addLayout(row)
+    def showEvent(self,event):
+        super().showEvent(event)
+        # Satır kıran yazılar en küçük boyutta hesaba katılmaz: pencere gerçek içeriğe göre uzatılır.
+        layout=self.layout();need=layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth() else self.sizeHint().height()
+        need=max(need,self.sizeHint().height())
+        if self.height()<need:self.resize(self.width(),need)
+    def pick_icon(self,name):
+        b=self.icon_buttons.get(name) or self.icon_buttons.get('target')
+        if b:b.setChecked(True)
+    def chosen_icon(self):
+        return next((name for name,b in self.icon_buttons.items() if b.isChecked()),'target')
     def update_kind(self):
         """Haftada X gün seçilince birim, miktar ve gün kutuları gizlenir."""
         if self.challenge or self.restart:return              # düzenlemede tür değişmez
@@ -110,8 +139,11 @@ class ChallengeDialog(QDialog):
                 if 'unit' in fields:fields['effective_date']=start
                 if 'target' in fields and 'unit' not in fields and target>self.challenge['target'] and not confirm(self,'Bütün Döneme Uygulanacak','Yeni günlük miktar bu 30 günün tamamına uygulanacak. Daha önce tam sayılan bazı günler eksik görünebilir. Devam edilsin mi?'):return
                 self.repo.edit_challenge(self.challenge['id'],**fields)
+                if self.chosen_icon()!=(self.challenge.get('icon') or ''):self.repo.set_goal_icon(self.challenge['id'],self.chosen_icon())
             elif self.kind.currentData()=='weekly':self.repo.add_habit(name,self.per_week.value(),start,self.color.currentData())
-            else:self.repo.add_challenge(name,self.unit.currentData(),target,start,weekdays,self.color.currentData())
+            else:
+                ident=self.repo.add_challenge(name,self.unit.currentData(),target,start,weekdays,self.color.currentData())
+                self.repo.set_goal_icon(ident,self.chosen_icon())
             self.accept()
         except Exception as exc:info(self,'Kaydedilemedi',str(exc))
 

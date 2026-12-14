@@ -10,19 +10,19 @@ from datetime import date, datetime, timedelta
 from PySide6.QtCore import QDate, QTime, Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QTimeEdit,
-                               QVBoxLayout)
+                               QVBoxLayout, QWidget)
 
 from ..planner import (CATEGORY_COLORS, CATEGORY_NAMES, MONTH_NAMES, due_text, group_tasks, habit_summary,
                        habit_week_text, task_due, task_summary)
 from .dialogs import confirm, info
-from .theme import COLORS, button, label, panel
-from .widgets import GlowCard, Ring
+from .theme import COLORS, button, icon_box, icon_button, icon_label, label, line, panel, seg_bar, with_icon
+from .widgets import GlowCard, MonthCalendar, Ring, WeekDots
 
 ACCENT, MUTED, AMBER, ROSE = '#5FE0C2', '#9AA8B8', '#F2C063', '#FF9FB0'
 TINT = {ACCENT: 'rgba(95,224,194,38)', MUTED: 'rgba(255,255,255,16)', AMBER: 'rgba(242,192,99,40)',
         ROSE: 'rgba(255,159,176,40)'}
 GROUP_TITLES = [('overdue', 'Gecikenler'), ('today', 'Bugün'), ('tomorrow', 'Yarın'), ('week', 'Bu hafta'),
-                ('later', 'Daha sonra'), ('done', 'Bitenler')]
+                ('later', 'Daha sonra'), ('done', 'Tamamlanan')]
 SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
 
 
@@ -36,8 +36,11 @@ def pill(text, tone):
 
 
 def chip(text, color):
-    tag = label(text, 'chip')
-    tag.setStyleSheet(f'color:{color};')
+    from PySide6.QtGui import QColor
+    tag = label(text, 'tag')
+    tint = QColor(color)
+    tag.setStyleSheet(f'color:{color};background:rgba({tint.red()},{tint.green()},{tint.blue()},30);'
+                      f'border:1px solid rgba({tint.red()},{tint.green()},{tint.blue()},110);border-radius:8px;padding:3px 12px;')
     return tag
 
 
@@ -222,7 +225,7 @@ class PlannerMixin:
         box.setSpacing(0)
         head = QHBoxLayout()
         head.setSpacing(12)
-        head.addWidget(label('Haftada X gün hedefleri', 'subtitle'))
+        head.addWidget(label('Haftada X gün hedefleri', 'cardhead'))
         head.addWidget(label('Kaç gün yaptığın · dağı ve süre hesabını etkilemez', 'muted'))
         head.addStretch()
         box.addLayout(head)
@@ -334,43 +337,58 @@ class PlannerMixin:
 
     # ---- Genel Bakış: haftalık hedef kartları -------------------------------------------
     def build_habit_cards(self, start, columns):
-        """Hedef kartlarının arkasına haftalık hedef kartlarını ekler (aynı ızgara)."""
+        """Genel Bakış'ın altındaki "Haftalık hedef" kutusu: her haftalık hedef bir satır."""
         self._habit_cards = {}
-        for offset, summary in enumerate(self.habit_summaries()):
-            index = start + offset
-            card = GlowCard(summary['color'])
-            card.setObjectName('glass')
-            card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-            v = QVBoxLayout(card)
-            v.setContentsMargins(18, 18, 18, 16)
-            v.setSpacing(8)
-            ring = Ring(124)
-            v.addWidget(ring, 0, Qt.AlignmentFlag.AlignHCenter)
-            name = label(summary['name'], 'goalname')
-            name.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        layout = self.habit_layout_dash
+        self.clear_layout(layout)
+        summaries = self.habit_summaries()
+        self.habit_frame.setVisible(bool(summaries))
+        for offset, summary in enumerate(summaries):
+            if offset:
+                layout.addWidget(line())
+            row = QHBoxLayout()
+            row.setSpacing(20)
+            ring = Ring(118)
+            row.addWidget(ring, 0, Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(line(True, 96), 0, Qt.AlignmentFlag.AlignVCenter)
+            middle = QVBoxLayout()
+            middle.setSpacing(4)
+            title_row = QHBoxLayout()
+            title_row.setSpacing(10)
+            title_row.addWidget(label('Haftalık hedef', 'cardhead'))
+            title_row.addStretch()
+            middle.addLayout(title_row)
+            name = label(summary['name'], 'tilelabel')
             name.setWordWrap(True)
-            v.addWidget(name)
-            amount = label('', 'muted')
-            amount.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            middle.addWidget(name)
+            amount = label('', 'rowhint')
             amount.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            v.addWidget(amount)
+            middle.addWidget(amount)
+            dots = WeekDots(summary['color'])
+            middle.addSpacing(6)
+            middle.addWidget(dots)
+            row.addLayout(middle, 3)
+            side = QVBoxLayout()
+            side.setSpacing(6)
+            side.addStretch()
             state = label('', 'pill')
             state.setAlignment(Qt.AlignmentFlag.AlignCenter)
             state.setFixedHeight(28)
-            v.addSpacing(2)
-            v.addWidget(state, 0, Qt.AlignmentFlag.AlignHCenter)
+            side.addWidget(state, 0, Qt.AlignmentFlag.AlignRight)
             advice = label(' ', 'rowhint')
-            advice.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            advice.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
             advice.setWordWrap(True)
             advice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            v.addWidget(advice)
-            v.addStretch()
+            side.addWidget(advice)
             action = button('Bugün yaptım', lambda checked=False, h=summary['id']: self.toggle_habit_today(h), True)
             action.setMinimumHeight(40)
-            v.addWidget(action)
-            self._habit_cards[summary['id']] = {'card': card, 'ring': ring, 'amount': amount, 'state': state,
-                                                'advice': advice, 'button': action}
-            self.goal_grid.addWidget(card, index // columns, index % columns)
+            with_icon(action, 'check', '#06231D', 16)
+            side.addWidget(action, 0, Qt.AlignmentFlag.AlignRight)
+            side.addStretch()
+            row.addLayout(side, 2)
+            layout.addLayout(row)
+            self._habit_cards[summary['id']] = {'card': self.habit_frame, 'ring': ring, 'amount': amount, 'state': state,
+                                                'advice': advice, 'button': action, 'dots': dots}
         self.paint_habit_cards()
 
     def paint_habit_cards(self):
@@ -382,17 +400,21 @@ class PlannerMixin:
             card['ring'].set_state(week['count'] / week['target'], f"{week['count']}/{week['target']}", 'BU HAFTA',
                                    week['done'], summary['color'])
             card['amount'].setText(f"Haftada {summary['per_week']} gün · {summary['month']['name']}: {summary['month']['count']} kez")
+            today = self.planner_today()
+            if 'dots' in card:
+                card['dots'].set_state([d.weekday() for d in week['days']], today.weekday(), summary['color'])
             text, tone = week_state(summary)
             card['state'].setText(text)
             card['state'].setStyleSheet(f"QLabel {{background:{TINT[tone]};color:{'#C3CCD8' if tone == MUTED else tone};"
                                         "border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}")
             streak = summary['streak']
-            remaining = 7 - self.planner_today().weekday()          # bugün dahil haftada kalan gün
+            remaining = 7 - today.weekday()          # bugün dahil haftada kalan gün
             card['advice'].setText(f'{streak} haftadır üst üste hedef tuttu' if streak >= 2 else
                                    ('Bugün haftanın son günü' if remaining == 1 else f'Haftanın bitmesine {remaining} gün (bugün dahil)'))
             done = summary['today_done']
             card['button'].setText('Bugün yapıldı' if done else 'Bugün yaptım')
-            card['button'].setObjectName('' if done else 'primary')
+            card['button'].setObjectName('outline' if done else 'primary')
+            with_icon(card['button'], 'check', '#5FE0C2' if done else '#06231D', 16)
             card['button'].setToolTip('Yanlışlıkla bastıysan geri almak için tekrar tıkla.' if done else
                                       'Bugünü yapıldı olarak işaretler.')
             card['button'].style().unpolish(card['button'])
@@ -401,25 +423,30 @@ class PlannerMixin:
     # ---- Genel Bakış: yaklaşan görevler -------------------------------------------------
     def build_upcoming(self, body):
         frame, layout = panel()
-        layout.setContentsMargins(20, 14, 20, 14)
-        layout.setSpacing(8)
+        frame.setObjectName('card')
+        layout.setContentsMargins(22, 18, 22, 16)
+        layout.setSpacing(6)
         head = QHBoxLayout()
         head.setSpacing(12)
-        head.addWidget(label('Görevler', 'subtitle'))
+        head.addWidget(label('Bugünün görevleri', 'cardhead'))
         self.upcoming_caption = label('', 'muted')
-        head.addWidget(self.upcoming_caption)
-        head.addStretch()
-        add = button('+ Görev', self.add_task)
-        add.setObjectName('ghost')
+        self.upcoming_caption.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        head.addWidget(self.upcoming_caption, 1)
+        add = with_icon(button('Görev', self.add_task), 'plus', '#5FE0C2', 15)
+        add.setObjectName('textlink')
         head.addWidget(add)
+        head.addSpacing(10)
         all_tasks = button('Tümü', lambda: self.show_page(6))
-        all_tasks.setObjectName('ghost')
+        all_tasks.setObjectName('textlink')
+        all_tasks.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        with_icon(all_tasks, 'arrow-up-right', '#5FE0C2', 15)
         head.addWidget(all_tasks)
         layout.addLayout(head)
         self.upcoming_layout = QVBoxLayout()
-        self.upcoming_layout.setSpacing(4)
+        self.upcoming_layout.setSpacing(2)
         layout.addLayout(self.upcoming_layout)
-        body.addWidget(frame)
+        layout.addStretch()
+        body.addWidget(frame, 1)
 
     def refresh_upcoming(self):
         if not hasattr(self, 'upcoming_layout'):
@@ -440,7 +467,9 @@ class PlannerMixin:
                                       if shown else '')
         if not shown:
             self.upcoming_layout.addWidget(label('Yaklaşan görev yok. + Görev ile ders ya da iş teslimlerini ekleyebilirsin.', 'muted'))
-        for task in shown[:6]:
+        for index, task in enumerate(shown[:6]):
+            if index:
+                self.upcoming_layout.addWidget(line())
             self.upcoming_layout.addLayout(self.task_row(task, now, today, compact=True))
         if len(shown) > 6:
             self.upcoming_layout.addWidget(label(f'+{len(shown) - 6} görev daha · Tümü\'ne bak', 'muted'))
@@ -448,35 +477,47 @@ class PlannerMixin:
     # ---- Görev satırı ve işlemler --------------------------------------------------------
     def task_row(self, task, now, today, compact=False):
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setSpacing(12)
+        row.setContentsMargins(0, 6 if not compact else 3, 0, 6 if not compact else 3)
         box = QCheckBox()
         box.setChecked(bool(task.get('done_at')))
         box.setToolTip('Bitti olarak işaretle')
         box.toggled.connect(lambda checked, t=task['id']: self.set_task_done(t, checked))
         row.addWidget(box)
         title = label(task['title'], 'rowtitle')
+        title.setStyleSheet('font-size:15px;font-weight:600;')
         title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         if task.get('done_at'):
-            title.setStyleSheet('color:#6B7889;text-decoration:line-through;')
+            title.setStyleSheet('color:#6B7889;text-decoration:line-through;font-size:15px;font-weight:600;')
         if task.get('note'):
             title.setToolTip(task['note'])
         row.addWidget(title, 1)
         row.addWidget(chip(CATEGORY_NAMES.get(task['category'], task['category']),
                            CATEGORY_COLORS.get(task['category'], '#D5DDEA')))
-        when = label(due_text(task, now, today), 'rowhint')
         late = not task.get('done_at') and task_due(task) < now
-        when.setStyleSheet(f'color:{ROSE};font-weight:700;' if late else '')
+        if not compact:
+            row.addSpacing(10)
+            row.addWidget(icon_label('clock' if task.get('due_time') and not late else 'calendar', '#C3CCD8', 18))
+        when = label(due_text(task, now, today), 'rowhint')
+        when.setStyleSheet(f'color:{ROSE};font-weight:700;' if late else ('color:#E3E9F1;font-size:14px;' if not compact else ''))
         when.setMinimumWidth(110 if compact else 150)
         when.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(when)
         if not compact:
-            edit = button('Düzenle', lambda checked=False, t=task: self.edit_task(t))
-            edit.setObjectName('ghost')
-            row.addWidget(edit)
-            remove = button('Sil', lambda checked=False, t=task: self.delete_task(t))
-            remove.setObjectName('ghost')
-            row.addWidget(remove)
+            more = icon_button('more', 'Görev işlemleri', None, 32, '#C3CCD8')
+            more.clicked.connect(lambda checked=False, t=task, b=more: self.task_menu(t, b))
+            row.addWidget(more)
         return row
+
+    def task_menu(self, task, anchor):
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        menu.addAction('Düzenle', lambda t=task: self.edit_task(t))
+        menu.addAction('Geri al (açık yap)' if task.get('done_at') else 'Bitti olarak işaretle',
+                       lambda t=task: self.set_task_done(t['id'], not t.get('done_at')))
+        menu.addSeparator()
+        menu.addAction('Sil', lambda t=task: self.delete_task(t))
+        self.show_menu(menu, anchor)
 
     def add_task(self):
         if TaskDialog(self.repo, self, today=self.planner_today()).exec():
@@ -500,19 +541,120 @@ class PlannerMixin:
     # ---- Görevler sayfası ----------------------------------------------------------------
     def build_tasks(self):
         _, outer = self.page()
-        self.heading(outer, 'Görevler', 'Ders, iş ve kişisel işlerin son tarihleri. Dağı ve Hesap\'ı etkilemez.')
+        outer.setSpacing(16)
+        outer.setContentsMargins(24, 18, 24, 24)
+        self.tasks_banner = self.heading(outer, 'Görevler', 'Ders, iş ve kişisel işlerin son tarihleri. Dağı ve Hesap\'ı etkilemez.', 'gorevler', True)
+        self._task_filter, self._task_sort, self._task_day, self._task_month, self._collapsed = 'all', 'date', None, None, set()
+        bar, bl = panel()
+        bar.setObjectName('card')
+        bl.setContentsMargins(10, 8, 10, 8)
         row = QHBoxLayout()
         row.setSpacing(12)
-        row.addWidget(button('+ Görev Ekle', self.add_task, True))
-        self.task_summary_label = label('', 'soft')
+        tabs, self.task_filter_buttons = seg_bar([('all', 'Tümü'), ('is', 'İş'), ('ders', 'Ders'), ('kisisel', 'Kişisel')], 'all',
+                                                 self.set_task_filter)
+        tabs.setStyleSheet('QFrame#segbar {border:none;background:transparent;}')
+        row.addWidget(tabs)
+        row.addStretch()
+        row.addWidget(icon_label('calendar', '#C3CCD8', 20))
+        self.task_sort_combo = QComboBox()
+        for key, title in (('date', 'Tarihe göre'), ('category', 'Türe göre'), ('title', 'Ada göre')):
+            self.task_sort_combo.addItem(title, key)
+        self.task_sort_combo.setStyleSheet('QComboBox {background:transparent;border:none;font-size:15px;font-weight:700;}')
+        self.task_sort_combo.currentIndexChanged.connect(lambda *_: self.set_task_sort(self.task_sort_combo.currentData()))
+        row.addWidget(self.task_sort_combo)
+        row.addWidget(line(True, 30))
+        add = with_icon(button('Görev ekle', self.add_task, True), 'plus', '#06231D', 16)
+        add.setMinimumHeight(40)
+        row.addWidget(add)
+        bl.addLayout(row)
+        outer.addWidget(bar)
+        columns = QHBoxLayout()
+        columns.setSpacing(18)
+        self._responsive_rows = getattr(self, '_responsive_rows', []) + [(columns, 1150)]
+        listing, ll = panel()
+        listing.setObjectName('card')
+        ll.setContentsMargins(22, 14, 22, 18)
+        ll.setSpacing(4)
+        self.task_day_chip = button('', lambda checked=False: self.pick_task_day(None))
+        self.task_day_chip.setObjectName('outline')
+        self.task_day_chip.hide()
+        ll.addWidget(self.task_day_chip, 0, Qt.AlignmentFlag.AlignLeft)
+        self.task_groups = QVBoxLayout()
+        self.task_groups.setSpacing(6)
+        ll.addLayout(self.task_groups)
+        ll.addStretch()
+        columns.addWidget(listing, 5)
+        side = QVBoxLayout()
+        side.setSpacing(18)
+        cal, cl = panel()
+        cal.setObjectName('card')
+        cl.setContentsMargins(18, 14, 18, 16)
+        cl.setSpacing(8)
+        head = QHBoxLayout()
+        head.addWidget(icon_button('chevron-left', 'Önceki ay', lambda checked=False: self.shift_task_month(-1), 34, '#EEF2F6'))
+        head.addStretch()
+        self.task_month_label = label('', 'cardhead')
+        self.task_month_label.setStyleSheet('font-size:20px;font-weight:800;')
+        head.addWidget(self.task_month_label)
+        head.addStretch()
+        head.addWidget(icon_button('chevron-right', 'Sonraki ay', lambda checked=False: self.shift_task_month(1), 34, '#EEF2F6'))
+        cl.addLayout(head)
+        self.task_calendar = MonthCalendar()
+        self.task_calendar.setToolTip('Bir güne tıkla: yalnız o günün görevleri listelenir. Tekrar tıkla: hepsi.')
+        self.task_calendar.day_clicked.connect(self.pick_task_day)
+        cl.addWidget(self.task_calendar)
+        side.addWidget(cal)
+        summary, sl = panel()
+        summary.setObjectName('card')
+        sl.setContentsMargins(20, 16, 20, 16)
+        srow = QHBoxLayout()
+        srow.setSpacing(18)
+        self.task_week_ring = Ring(104)
+        srow.addWidget(self.task_week_ring)
+        srow.addWidget(line(True, 80))
+        texts = QVBoxLayout()
+        texts.setSpacing(4)
+        texts.addWidget(label('Haftalık özet', 'cardhead'))
+        self.task_week_label = label('', 'tilelabel')
+        texts.addWidget(self.task_week_label)
+        self.task_summary_label = label('', 'rowhint')
         self.task_summary_label.setWordWrap(True)
         self.task_summary_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        row.addWidget(self.task_summary_label, 1)
-        outer.addLayout(row)
-        self.task_groups = QVBoxLayout()
-        self.task_groups.setSpacing(14)
-        outer.addLayout(self.task_groups)
+        texts.addWidget(self.task_summary_label)
+        srow.addLayout(texts, 1)
+        sl.addLayout(srow)
+        side.addWidget(summary)
+        side.addStretch()
+        columns.addLayout(side, 3)
+        outer.addLayout(columns)
         outer.addStretch()
+
+    def set_task_filter(self, key):
+        self._task_filter = key
+        self.refresh_tasks()
+
+    def set_task_sort(self, key):
+        self._task_sort = key or 'date'
+        self.refresh_tasks()
+
+    def shift_task_month(self, step):
+        month = self._task_month or self.planner_today().replace(day=1)
+        year, number = divmod(month.month - 1 + step, 12)
+        self._task_month = month.replace(year=month.year + year, month=number + 1)
+        self.refresh_tasks()
+
+    def pick_task_day(self, day):
+        self._task_day = None if day is None or day == self._task_day else day
+        if day is not None:
+            self._task_month = day.replace(day=1)
+        self.refresh_tasks()
+
+    def toggle_task_group(self, key):
+        if key in self._collapsed:
+            self._collapsed.discard(key)
+        else:
+            self._collapsed.add(key)
+        self.refresh_tasks()
 
     def refresh_tasks(self):
         now, today = datetime.now(), self.planner_today()
@@ -525,31 +667,78 @@ class PlannerMixin:
         if summary['open']:
             parts.append(f"{summary['open']} açık görev" + (f" ({summary['overdue']} geciken)" if summary['overdue'] else ''))
         self.task_summary_label.setText(' · '.join(parts))
+        open_today = [t for t in tasks if not t.get('done_at') and date.fromisoformat(t['due_date']) <= today]
+        self.tasks_banner.sub_label.setText(f'Bugün {len(open_today)} görevin kaldı.' if open_today else
+                                            'Bugün için açık görev yok. Ders, iş ve kişisel işlerin son tarihleri burada.')
+        # Haftalık özet: son tarihi bu hafta olan görevlerden kaçı bitti.
+        monday = today - timedelta(days=today.weekday())
+        week = [t for t in tasks if monday <= date.fromisoformat(t['due_date']) <= monday + timedelta(days=6)]
+        finished = sum(1 for t in week if t.get('done_at'))
+        share = finished / len(week) if week else 0.0
+        self.task_week_ring.set_state(share, f'%{int(round(share * 100))}' if week else '—', '', False, ACCENT)
+        self.task_week_label.setText(f'{finished} / {len(week)} görev tamamlandı' if week else 'Bu hafta son tarihli görev yok')
+        # Takvim: ayın günleri; görevi olan günlerde türünün renginde nokta.
+        month_first = self._task_month or today.replace(day=1)
+        self.task_month_label.setText(f'{MONTH_NAMES[month_first.month - 1]} {month_first.year}')
+        marks = {}
+        for t in tasks:
+            if not t.get('done_at'):
+                marks.setdefault(date.fromisoformat(t['due_date']), []).append(CATEGORY_COLORS.get(t['category'], '#D5DDEA'))
+        self.task_calendar.set_state(month_first, today, marks, self._task_day)
+        for key, b in self.task_filter_buttons.items():
+            b.setChecked(key == self._task_filter)
+        shown = [t for t in tasks if self._task_filter == 'all' or t['category'] == self._task_filter]
+        if self._task_day is not None:
+            shown = [t for t in shown if date.fromisoformat(t['due_date']) == self._task_day]
+            self.task_day_chip.setText(f"{self._task_day:%d.%m.%Y} · yalnız bu gün  ✕")
+        self.task_day_chip.setVisible(self._task_day is not None)
         self.clear_layout(self.task_groups)
-        groups = group_tasks(tasks, now, today)
+        groups = group_tasks(shown, now, today)
+        order = {'date': None, 'category': lambda t: (t['category'], t['due_date'], t.get('due_time') or ''),
+                 'title': lambda t: t['title'].casefold()}[self._task_sort]
         if not tasks:
-            self.task_groups.addWidget(label('Henüz görev yok. + Görev Ekle ile ödev, teslim ya da toplantı ekleyebilirsin.', 'muted'))
+            self.task_groups.addWidget(label('Henüz görev yok. + Görev ekle ile ödev, teslim ya da toplantı ekleyebilirsin.', 'muted'))
             return
+        if not shown:
+            self.task_groups.addWidget(label('Bu seçimde görev yok.', 'muted'))
+            return
+        first = True
         for key, title in GROUP_TITLES:
             items = groups[key]
             if not items:
                 continue
-            frame, layout = panel()
-            layout.setContentsMargins(20, 14, 20, 14)
-            layout.setSpacing(6)
+            if order:
+                items = sorted(items, key=order)
+            box = QWidget()
+            layout = QVBoxLayout(box)
+            layout.setContentsMargins(0, 0 if first else 6, 0, 0)
+            layout.setSpacing(2)
+            if not first:
+                layout.addWidget(line())
+            first = False
             head = QHBoxLayout()
-            head.addWidget(label(title, 'subtitle'))
-            count = label(str(len(items)), 'chip')
+            head.setSpacing(10)
+            collapsed = key in self._collapsed
+            toggle = icon_button('chevron-right' if collapsed else 'chevron-down', 'Grubu aç / kapat',
+                                 lambda checked=False, k=key: self.toggle_task_group(k), 30, ACCENT if key != 'overdue' else ROSE)
+            head.addWidget(toggle)
+            name = label(title, 'cardhead')
+            name.setStyleSheet('font-size:20px;font-weight:800;' + (f'color:{ROSE};' if key == 'overdue' else ''))
+            head.addWidget(name)
+            count = label(str(len(items)), 'count')
             if key == 'overdue':
                 count.setStyleSheet(f'color:{ROSE};')
             head.addWidget(count)
             head.addStretch()
             layout.addLayout(head)
-            for task in items[:20] if key == 'done' else items:
-                layout.addLayout(self.task_row(task, now, today))
-            if key == 'done' and len(items) > 20:
-                layout.addWidget(label(f'… ve {len(items) - 20} eski görev', 'muted'))
-            self.task_groups.addWidget(frame)
+            if not collapsed:
+                for index, task in enumerate(items[:20] if key == 'done' else items):
+                    if index:
+                        layout.addWidget(line())
+                    layout.addLayout(self.task_row(task, now, today))
+                if key == 'done' and len(items) > 20:
+                    layout.addWidget(label(f'… ve {len(items) - 20} eski görev', 'muted'))
+            self.task_groups.addWidget(box)
 
     def check_task_reminders(self):
         """Son gün sabahı (08:00'den sonra ilk fırsatta) ve saatli görevlerde 1 saat önce bildirim."""
@@ -576,7 +765,7 @@ class PlannerMixin:
 
     # ---- Hedefler: haftalık hedefler ----------------------------------------------------
     def build_habit_manage(self, outer):
-        self.habit_title = label('Haftalık hedefler', 'subtitle')
+        self.habit_title = label('Haftalık hedefler', 'sectiontitle')
         self.habit_title.hide()
         outer.addWidget(self.habit_title)
         self.habit_layout = QGridLayout()
@@ -587,7 +776,7 @@ class PlannerMixin:
         if not hasattr(self, 'habit_layout'):
             return
         archived = self.archived_cb.isChecked() if hasattr(self, 'archived_cb') else False
-        summaries = [s for s in self.habit_summaries(True) if archived or not s['archived']]
+        summaries = [s for s in self.habit_summaries(True) if bool(s['archived']) == bool(archived)]
         today = self.planner_today()
         signature = repr([(s['id'], s['name'], s['color'], s['per_week'], s['archived'], s['total'],
                            sorted(s['week']['days'])) for s in summaries]) + today.isoformat()
@@ -596,28 +785,68 @@ class PlannerMixin:
         self._signatures['habits'] = signature
         self.clear_layout(self.habit_layout)
         self.habit_title.setVisible(bool(summaries))
+        self.habit_title.setText('Arşivlenen haftalık hedefler' if archived else 'Haftalık hedefler')
         for index, summary in enumerate(summaries):
-            self.habit_layout.addWidget(self.habit_panel(summary, today), index // 2, index % 2)
-        for column in range(2):
-            self.habit_layout.setColumnStretch(column, 1)
+            self.habit_layout.addWidget(self.habit_panel(summary, today), index, 0)
 
     def habit_panel(self, s, today):
         frame, layout = panel()
-        layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(22, 18, 22, 16)
+        layout.setSpacing(12)
         head = QHBoxLayout()
-        head.setSpacing(8)
-        dot = label('')
-        dot.setFixedSize(10, 10)
-        dot.setStyleSheet(f"background:{s['color']};border-radius:5px;")
-        head.addWidget(dot)
-        name = label(s['name'], 'cardtitle')
+        head.setSpacing(18)
+        head.addWidget(icon_box('dumbbell' if s['per_week'] else 'target', s['color'], 48, 26), 0, Qt.AlignmentFlag.AlignVCenter)
+        names = QVBoxLayout()
+        names.setSpacing(2)
+        names.addWidget(label('HAFTALIK HEDEF', 'eyebrow'))
+        name = label(s['name'], 'cardhead')
         name.setWordWrap(True)
-        head.addWidget(name, 1)
-        head.addWidget(chip(f"Haftada {s['per_week']} gün", s['color']))
+        names.addWidget(name)
+        names.addWidget(label(f"Haftada {s['per_week']} gün", 'rowhint'))
         if s['archived']:
-            head.addWidget(label('Arşivde', 'chip'))
+            names.addWidget(label('Arşivde', 'chip'), 0, Qt.AlignmentFlag.AlignLeft)
+        head.addLayout(names, 2)
+        head.addWidget(line(True, 70), 0, Qt.AlignmentFlag.AlignVCenter)
+        week = s['week']
+        middle = QVBoxLayout()
+        middle.setSpacing(6)
+        top = QHBoxLayout()
+        sunday = week['start'] + timedelta(days=6)
+        span = (f"{week['start'].day} – {sunday.day} {MONTH_NAMES[sunday.month - 1]}" if week['start'].month == sunday.month
+                else f"{week['start'].day} {MONTH_NAMES[week['start'].month - 1]} – {sunday.day} {MONTH_NAMES[sunday.month - 1]}")
+        top.addWidget(label(span, 'rowvalue'))
+        top.addStretch()
+        text, tone = week_state(s)
+        count = label(f"{week['count']} / {s['per_week']} gün", 'rowvalue')
+        count.setStyleSheet(f"color:{tone if tone != MUTED else '#C3CCD8'};")
+        top.addWidget(count)
+        middle.addLayout(top)
+        dots = WeekDots(s['color'])
+        dots.set_state([d.weekday() for d in week['days']], today.weekday(), s['color'])
+        middle.addWidget(dots)
+        head.addLayout(middle, 4)
+        head.addWidget(line(True, 70), 0, Qt.AlignmentFlag.AlignVCenter)
+        side = QVBoxLayout()
+        side.setSpacing(2)
+        side.addStretch()
+        left = week['left']
+        side.addWidget(label('Hafta tamam' if week['done'] else f'{left} gün kaldı', 'cardhead'))
+        hint = label(text if text else ('Bu haftayı tamamlamak için'), 'rowhint')
+        hint.setWordWrap(True)
+        side.addWidget(hint)
+        side.addStretch()
+        head.addLayout(side, 2)
+        if not s['archived']:
+            done = s['today_done']
+            act = button('Bugün yapıldı' if done else 'Bugün yaptım',
+                         lambda checked=False, h=s['id']: self.toggle_habit_today(h), not done)
+            if done:
+                act.setObjectName('outline')
+            with_icon(act, 'check', '#5FE0C2' if done else '#06231D', 16)
+            act.setMinimumHeight(42)
+            head.addWidget(act, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(head)
+        layout.addWidget(line())
         layout.addWidget(label(f"{s['start']:%d.%m.%Y} başladı · son 5 hafta (güne tıklayıp düzeltebilirsin)", 'muted'))
         # Son 5 hafta: pazartesi–pazar; yapılan günler hedefin renginde.
         grid = QGridLayout()

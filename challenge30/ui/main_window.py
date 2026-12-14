@@ -6,7 +6,7 @@ import math
 import time
 from datetime import date,datetime,timedelta
 from pathlib import Path
-from PySide6.QtCore import Qt,QTimer,QTime,QObject,Signal,QRunnable,QThreadPool,QAbstractNativeEventFilter
+from PySide6.QtCore import Qt,QTimer,QTime,QObject,Signal,QRunnable,QThreadPool,QAbstractNativeEventFilter,QRectF
 from PySide6.QtGui import QIcon,QAction,QColor
 from PySide6.QtWidgets import (QMainWindow,QWidget,QFrame,QVBoxLayout,QHBoxLayout,QGridLayout,
     QStackedWidget,QScrollArea,QComboBox,QLineEdit,QProgressBar,QPushButton,QButtonGroup,QTableWidget,
@@ -22,10 +22,11 @@ from .update_ui import UpdateMixin
 from ..timer import TimerEngine
 from .. import __version__
 from ..integrations import asset_path,set_windows_startup,grouped_sessions,startup_title,IS_MAC
-from .theme import (Landscape,ScenicPanel,CompactNumberBox,label,button,panel,duration,amount,percentage,nav_icon,COLORS,
+from .icons import goal_icon,pixmap as icon_pixmap
+from .theme import (Landscape,ScenicPanel,CompactNumberBox,label,button,panel,icon_button,with_icon,icon_label,line,seg_bar,icon_box,duration,amount,percentage,nav_icon,COLORS,
     whole_percent,shown_percent,shown_amount,hours_text,dot_icon,short_hours,steps_text,step_place)
 from .dialogs import ChallengeDialog,DayDialog,confirm,info,qdate,pydate
-from .widgets import (HeroBanner,Ring,StepChip,MiniTimer,Toggle,Bar,ColumnBars,GlowCard,Badge,Confetti,Toast,
+from .widgets import (DayCell,HeroBanner,Ring,StepChip,MiniTimer,Toggle,Bar,ColumnBars,GlowCard,Badge,Confetti,Toast,
     SmoothScrollArea)
 
 LOGGER=logging.getLogger(__name__)
@@ -149,26 +150,36 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self._signatures={};self._celebrated=set();self._celebration_ready=False
         self._accounts=None;self._credits={};self._account_window='month';self._week_notice=None
         self._focus_since=None;self._break_pending=False;self._break_until=None
-        self._cutoff=None;self._chosen_goal=None;self._settings_loading=True
+        self._cutoff=None;self._chosen_goal=None;self._settings_loading=True;self._dated_eyebrows=[]
         base=Landscape(); self.setCentralWidget(base); self.confetti=Confetti(base); self.toast=Toast(base); shell=QVBoxLayout(base); shell.setContentsMargins(0,0,0,0); shell.setSpacing(0)
         topbar=QFrame(); topbar.setObjectName('topbar'); topbar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
-        nav=QHBoxLayout(topbar); nav.setContentsMargins(22,10,22,10); nav.setSpacing(4)
-        logo=label();logo.setPixmap(QIcon(str(asset_path('icon.svg'))).pixmap(34,34));nav.addWidget(logo);nav.addSpacing(6)
-        nav.addWidget(label('Challenge 30','subtitle'));nav.addSpacing(18)
+        nav=QHBoxLayout(topbar); nav.setContentsMargins(26,0,26,0); nav.setSpacing(0)
+        logo=label();logo.setPixmap(QIcon(str(asset_path('icon.svg'))).pixmap(34,34));nav.addWidget(logo);nav.addSpacing(12)
+        brand=label('Challenge 30');brand.setStyleSheet('font-size:21px;font-weight:800;');nav.addWidget(brand);nav.addStretch(2)
         self.stack=QStackedWidget(); self.nav_group=QButtonGroup(self)
         self._fit_timer=QTimer(self);self._fit_timer.setSingleShot(True);self._fit_timer.setInterval(0);self._fit_timer.timeout.connect(self._fit_now)
         # Sayfa numaraları sabittir (sonradan eklenenler: Hesap 5, Görevler 6); menüdeki sıra ayrıca verilir.
-        # İstatistikler (2) menüde yok, bilgisi Hesap'ta; Geçmiş (3) Ayarlar'ın içinden açılır.
-        for title,index in [('Genel Bakış',0),('Hedefler',1),('Görevler',6),('Hesap',5),('Ayarlar',4)]:
-            b=button(title); b.setObjectName('nav'); b.setCheckable(True); b.clicked.connect(lambda checked=False,i=index:self.show_page(i))
-            self.nav_group.addButton(b,index); nav.addWidget(b)
-        self.nav_group.button(0).setChecked(True); nav.addStretch()
+        # İstatistikler (2) menüde yok, bilgisi Hesap'ta; Geçmiş (3) Ayarlar'ın ve Hesap'ın içinden açılır.
+        for position,(title,index) in enumerate([('Genel Bakış',0),('Hedefler',1),('Görevler',6),('Hesap',5),('Ayarlar',4)]):
+            b=button(title); b.setObjectName('tab'); b.setCheckable(True); b.setCursor(Qt.CursorShape.PointingHandCursor); b.clicked.connect(lambda checked=False,i=index:self.show_page(i))
+            self.nav_group.addButton(b,index)
+            if position:nav.addSpacing(36)
+            nav.addWidget(b)
+        self.nav_group.button(0).setChecked(True); nav.addStretch(2)
         self.side_day=label('','muted'); self.side_day.hide(); nav.addWidget(self.side_day)
         # Yeni sürüm çıkınca görünür; tıklayınca Ayarlar'daki Güncelleme paneline gider.
-        self.update_chip=button('Güncelleme var',lambda checked=False:self.show_page(4));self.update_chip.setObjectName('primary');self.update_chip.setVisible(False);nav.addWidget(self.update_chip)
-        self.streak_label=label('','badge'); nav.addWidget(self.streak_label); shell.addWidget(topbar)
+        self.update_chip=button('Güncelleme var',lambda checked=False:self.show_page(4));self.update_chip.setObjectName('primary');self.update_chip.setVisible(False);nav.addWidget(self.update_chip);nav.addSpacing(16)
+        nav.addWidget(line(True,30));nav.addSpacing(22)
+        self.streak_icon=icon_label('flame','#F59E3D',22);nav.addWidget(self.streak_icon);nav.addSpacing(8)
+        self.streak_label=label('','streak'); nav.addWidget(self.streak_label);nav.addSpacing(20)
+        self._notices=[];self._notices_seen=''
+        self.bell=icon_button('bell','Bildirimler',self.show_notices,38,'#E3E9F1','bell',19);nav.addWidget(self.bell)
+        self.bell_dot=label('',None);self.bell_dot.setParent(self.bell);self.bell_dot.setFixedSize(9,9);self.bell_dot.move(24,6)
+        self.bell_dot.setStyleSheet('background:#FF9FB0;border-radius:4px;');self.bell_dot.hide()
+        topbar.setFixedHeight(68); shell.addWidget(topbar)
         shell.addWidget(self.stack,1)
         self.build_dashboard(); self.build_challenges(); self.build_stats(); self.build_history(); self.build_settings(); self.build_accounts(); self.build_tasks()
+        self.load_notices()
         self.build_tray(); self.power_filter=PowerFilter(self)
         from PySide6.QtWidgets import QApplication
         QApplication.instance().installNativeEventFilter(self.power_filter)
@@ -188,6 +199,60 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             QTimer.singleShot(500,lambda:info(self,'Zamanlayıcı Kaydı Okunamadı',recovery.get('error','Zamanlayıcı durumu okunamadı. Kaydedilen çalışma oturumların korunuyor.')))
         if tray_start and QSystemTrayIcon.isSystemTrayAvailable():self.hide();self._hidden_to_tray=True;self.update_mini()
 
+    def notice_file(self):
+        try:
+            path=Path(self.repo.path)
+            return path.parent/'bildirimler.json' if path.name and str(path)!=':memory:' else None
+        except Exception:return None
+    def load_notices(self):
+        """Zil düğmesinin listesi: bu cihazda gösterilen son bildirimler (senkrona girmez)."""
+        path=self.notice_file()
+        try:data=json.loads(path.read_text(encoding='utf-8')) if path and path.exists() else {}
+        except Exception:data={}
+        self._notices=[n for n in data.get('items',[]) if isinstance(n,dict) and 'title' in n][:40]
+        self._notices_seen=str(data.get('seen_at') or (self._notices[0]['at'] if self._notices else ''))
+        self.paint_bell()
+    def remember_notice(self,title,message):
+        self._notices.insert(0,{'at':datetime.now().isoformat(timespec='seconds'),'title':str(title),'message':str(message)})
+        del self._notices[40:]
+        self.save_notices();self.paint_bell()
+    def save_notices(self):
+        path=self.notice_file()
+        if path is None:return
+        try:path.write_text(json.dumps({'items':self._notices,'seen_at':self._notices_seen},ensure_ascii=False),encoding='utf-8')
+        except Exception:LOGGER.warning('Bildirim listesi kaydedilemedi',exc_info=True)
+    def unread_notices(self):
+        return sum(1 for n in self._notices if str(n.get('at',''))>str(self._notices_seen or ''))
+    def paint_bell(self):
+        if not hasattr(self,'bell_dot'):return
+        unread=self.unread_notices()
+        self.bell_dot.setVisible(unread>0);self.bell.setToolTip(f'Bildirimler · {unread} yeni' if unread else 'Bildirimler')
+    def show_notices(self):
+        """Zil: son bildirimler küçük bir açılır listede."""
+        popup=QFrame(self,Qt.WindowType.Popup);popup.setObjectName('panel');popup.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
+        popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose,True);popup.setFixedWidth(380)
+        box=QVBoxLayout(popup);box.setContentsMargins(18,14,18,14);box.setSpacing(8)
+        head=QHBoxLayout();head.addWidget(label('Bildirimler','cardhead'));head.addStretch()
+        head.addWidget(label(f'{len(self._notices)} kayıt' if self._notices else '','muted'));box.addLayout(head)
+        if not self._notices:
+            empty=label('Henüz bildirim yok. Hedef tamamlanınca, gün sonu yaklaşınca, mola ve görev hatırlatmalarında burada görünür.','rowhint');empty.setWordWrap(True);box.addWidget(empty)
+        fresh=self.unread_notices()
+        for index,notice in enumerate(self._notices[:12]):
+            if index:box.addWidget(line())
+            row=QVBoxLayout();row.setSpacing(2)
+            top=QHBoxLayout();title=label(notice['title'],'rowtitle');title.setWordWrap(True);top.addWidget(title,1)
+            try:when=datetime.fromisoformat(notice.get('at',''))
+            except ValueError:when=None
+            stamp=label((when.strftime('%H:%M') if when and when.date()==date.today() else (when.strftime('%d.%m %H:%M') if when else '')),'rowhint')
+            if index<fresh:stamp.setStyleSheet('color:#5FE0C2;font-weight:800;')
+            top.addWidget(stamp,0,Qt.AlignmentFlag.AlignTop);row.addLayout(top)
+            if notice.get('message'):text=label(notice['message'],'rowhint');text.setWordWrap(True);row.addWidget(text)
+            box.addLayout(row)
+        if len(self._notices)>12:box.addWidget(label(f'… ve {len(self._notices)-12} eski bildirim','muted'))
+        popup.adjustSize()
+        anchor=self.bell.mapToGlobal(self.bell.rect().bottomRight())
+        popup.move(anchor.x()-popup.width(),anchor.y()+8);popup.show()
+        self._notices_seen=datetime.now().isoformat(timespec='seconds');self.save_notices();self.paint_bell()
     def page(self):
         scroll=SmoothScrollArea(); scroll.setWidgetResizable(True); content=QWidget(); content.setObjectName('page'); content.setStyleSheet('QWidget#page {background:transparent;}')
         scroll.setWidget(content); layout=QVBoxLayout(content); layout.setContentsMargins(24,20,24,20); layout.setSpacing(14);layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -201,6 +266,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self._fit_now();self._fit_timer.start()          # yeni eklenen kutular çizildikten sonra bir kez daha
     def _fit_now(self):
         width=max(1,self.stack.width()-10)
+        self.arrange_rows(width)
         for index in range(self.stack.count()):
             scroll=self.stack.widget(index)
             if not isinstance(scroll,QScrollArea):continue
@@ -208,53 +274,104 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             if layout is None:continue
             need=layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
             if content.minimumHeight()!=need:content.setMinimumHeight(need)
-    def heading(self,layout,title,subtitle):
-        banner=HeroBanner(radius=18);banner.setFixedHeight(128)
-        box=QVBoxLayout(banner);box.setContentsMargins(26,18,26,18);box.setSpacing(4);box.addStretch()
-        box.addWidget(label(title,'title'));sub=label(subtitle,'soft');sub.setWordWrap(True);box.addWidget(sub);box.addStretch()
+    def arrange_rows(self,width):
+        """Yan yana duran kutular dar pencerede alt alta dizilir (sayfa yana taşmaz)."""
+        from PySide6.QtWidgets import QBoxLayout
+        for row,limit in getattr(self,'_responsive_rows',[]):
+            wanted=QBoxLayout.Direction.LeftToRight if width>=limit else QBoxLayout.Direction.TopToBottom
+            if row.direction()!=wanted:row.setDirection(wanted)
+        if hasattr(self,'_tile_cells'):self.place_tiles(width>=1330)
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,'stack'):self.arrange_rows(max(1,self.stack.width()-10))
+    def heading(self,layout,title,subtitle,scene='ayarlar',dated=False):
+        """Sayfanın fotoğraflı başlığı: üstte (isteğe bağlı) tarih, büyük başlık, altında kısa açıklama."""
+        banner=HeroBanner(radius=18,scene=scene);banner.setFixedHeight(196)
+        box=QVBoxLayout(banner);box.setContentsMargins(34,22,34,24);box.setSpacing(4);box.addStretch()
+        eyebrow=label('','eyebrowlight');eyebrow.setVisible(bool(dated));box.addWidget(eyebrow)
+        if dated:self._dated_eyebrows.append(eyebrow)
+        heading=label(title,'pagetitle');box.addWidget(heading)
+        sub=label(subtitle,'pagesub');sub.setWordWrap(True);sub.setMaximumWidth(760);box.addWidget(sub);box.addStretch()
         layout.addWidget(banner)
+        banner.eyebrow,banner.title_label,banner.sub_label=eyebrow,heading,sub
+        return banner
+    def paint_dated_eyebrows(self,today):
+        upper=lambda value:value.replace('i','İ').upper()
+        text=f"{today.day} {upper(MONTHS[today.month-1])} {today.year}   •   {upper(WEEKDAYS[today.weekday()])}"
+        for item in self._dated_eyebrows:
+            if item.property('fixed'):continue
+            item.setText(text)
     def build_dashboard(self):
-        _,outer=self.page();outer.setSpacing(0);outer.setContentsMargins(0,0,0,20)
-        self.hero=HeroBanner(trail=True);self.hero.setFixedHeight(430)
-        head=QVBoxLayout(self.hero);head.setContentsMargins(30,22,30,22);head.setSpacing(6)
-        self.today_label=label('','eyebrow');head.addWidget(self.today_label)
-        self.hero_title=label('','hero');self.hero_title.setWordWrap(True);self.hero_title.setMaximumWidth(720);head.addWidget(self.hero_title)
-        self.hero_sub=label('','soft');self.hero_sub.setWordWrap(True);self.hero_sub.setMaximumWidth(640);head.addWidget(self.hero_sub)
-        self.eligible_label=label('','muted');head.addWidget(self.eligible_label)
-        self.forecast_label=label('','muted');head.addWidget(self.forecast_label)
+        _,outer=self.page();outer.setSpacing(18);outer.setContentsMargins(24,18,24,24)
+        # Fotoğraflı başlık: gün, tarih, dağdaki yer; yazılar solda, patika sağda zirveye çıkar.
+        self.hero=HeroBanner(trail=True,radius=20)
+        head=QVBoxLayout(self.hero);head.setContentsMargins(36,26,36,24);head.setSpacing(6)
+        self.today_label=label('','eyebrowlight');head.addWidget(self.today_label)
+        self.hero_title=label('','herotitle');self.hero_title.setWordWrap(True);self.hero_title.setMaximumWidth(700);head.addWidget(self.hero_title)
+        self.hero_sub=label('','herosub');self.hero_sub.setWordWrap(True);self.hero_sub.setMaximumWidth(600);head.addWidget(self.hero_sub)
+        self.eligible_label=label('','heronote');head.addWidget(self.eligible_label)
+        self.forecast_label=label('','heronote');self.forecast_label.setWordWrap(True);self.forecast_label.setMaximumWidth(600);head.addWidget(self.forecast_label)
         self.hero_action=button('Bugünden yeni 30 gün başlat',self.restart_climb);self.hero_action.setObjectName('herobutton');self.hero_action.hide()
-        action_row=QHBoxLayout();action_row.setContentsMargins(0,8,0,0);action_row.addWidget(self.hero_action);action_row.addStretch();head.addLayout(action_row);head.addStretch()
+        action_row=QHBoxLayout();action_row.setContentsMargins(0,6,0,0);action_row.addWidget(self.hero_action);action_row.addStretch();head.addLayout(action_row);head.addStretch()
+        def guard():
+            rect=None
+            for item in (self.today_label,self.hero_title,self.hero_sub,self.eligible_label,self.forecast_label,self.hero_action):
+                if item.isVisible() and item.text():
+                    box=QRectF(item.geometry());width=item.fontMetrics().boundingRect(0,0,int(box.width()),2000,int(Qt.TextFlag.TextWordWrap),item.text()).width()
+                    box.setWidth(min(box.width(),width+4));rect=box if rect is None else rect.united(box)
+            return rect
+        self.hero.text_guard=guard
         outer.addWidget(self.hero)
-        body=QVBoxLayout();body.setContentsMargins(24,14,24,0);body.setSpacing(14);outer.addLayout(body)
-        # Bugün + odak tek panelde: ne kadar kaldı, hangi hedef sırada ve onu başlatan tek düğme.
-        strip,t=panel();t.setContentsMargins(20,14,20,14);t.setSpacing(12);row=QHBoxLayout();row.setSpacing(14)
-        texts=QVBoxLayout();texts.setSpacing(3);texts.addWidget(label('BUGÜN','eyebrow'))
-        self.today_summary=label('','subtitle');self.today_summary.setWordWrap(True);texts.addWidget(self.today_summary)
-        self.today_hint=label('','muted');self.today_hint.setWordWrap(True);texts.addWidget(self.today_hint);row.addLayout(texts,4)
-        self.timer_combo=QComboBox(); self.timer_combo.setMinimumWidth(150); self.timer_combo.currentIndexChanged.connect(self.switch_timer); self.timer_combo.activated.connect(self.goal_chosen)
+        # Zamanlayıcı çubuğu: hedef, saat, durum ve düğmeler tek satırda; not ve günü kapatma ince ikinci satırda.
+        strip,t=panel();t.setContentsMargins(22,14,18,12);t.setSpacing(10)
+        row=QHBoxLayout();row.setSpacing(12)
+        self.timer_icon=label();self.timer_icon.setFixedSize(30,30);row.addWidget(self.timer_icon,0,Qt.AlignmentFlag.AlignVCenter)
+        self.timer_combo=QComboBox();self.timer_combo.setObjectName('goalpick');self.timer_combo.setMinimumWidth(120);self.timer_combo.currentIndexChanged.connect(self.switch_timer);self.timer_combo.activated.connect(self.goal_chosen)
         self.timer_combo.setToolTip('Zamanlayıcının çalışacağı hedef. Boştayken sıradaki bitmemiş hedef kendiliğinden seçilir.');row.addWidget(self.timer_combo,0,Qt.AlignmentFlag.AlignVCenter)
-        self.timer_clock=label('00:00:00','clock');row.addWidget(self.timer_clock,0,Qt.AlignmentFlag.AlignVCenter)
-        state=QVBoxLayout();state.setSpacing(2);state.addStretch()
-        self.timer_status=label('Başlamaya hazır','muted');self.timer_status.setWordWrap(True);state.addWidget(self.timer_status)
-        self.remaining=label('','muted');self.remaining.setWordWrap(True);state.addWidget(self.remaining);state.addStretch();row.addLayout(state,5)
-        self.start_button=button('Odaklanmaya Başla',self.start_pause,True);self.start_button.setMinimumHeight(42);self.start_button.setMinimumWidth(160);row.addWidget(self.start_button,0,Qt.AlignmentFlag.AlignVCenter)
-        self.stop_button=button('Durdur',self.stop_timer);self.stop_button.setMinimumHeight(42);row.addWidget(self.stop_button,0,Qt.AlignmentFlag.AlignVCenter)
-        # Yazılar satırı genişletmez: dar pencerede alt satıra kırılır, sayfa yana kaymaz.
-        for item in (self.today_summary,self.today_hint,self.timer_status,self.remaining):item.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
-        t.addLayout(row)
+        row.addWidget(line(True,40),0,Qt.AlignmentFlag.AlignVCenter);row.addSpacing(10)
+        self.timer_clock=label('00:00:00','bigclock');row.addWidget(self.timer_clock,0,Qt.AlignmentFlag.AlignVCenter)
+        self.timer_state_icon=label();self.timer_state_icon.setFixedSize(26,26);row.addWidget(self.timer_state_icon,0,Qt.AlignmentFlag.AlignVCenter)
+        state=QVBoxLayout();state.setSpacing(1);state.addStretch()
+        self.timer_status=label('Başlamaya hazır','setname');self.timer_status.setMinimumWidth(110);state.addWidget(self.timer_status)
+        self.remaining=label('','rowhint');state.addWidget(self.remaining);state.addStretch();row.addLayout(state,5)
+        add=with_icon(button('Süre ekle',self.manual_current),'plus','#EEF2F6',18);add.setObjectName('ghost');add.setStyleSheet('QPushButton#ghost {color:#EEF2F6;font-size:15px;padding:8px 8px;}')
+        add.setToolTip('Zamanlayıcı olmadan yaptığın çalışmayı seçili hedefe elle ekler.');row.addWidget(add,0,Qt.AlignmentFlag.AlignVCenter)
+        self.start_button=button('Odaklanmaya Başla',self.start_pause,True);self.start_button.setMinimumHeight(46);self.start_button.setMinimumWidth(150)
+        self.start_button.setStyleSheet('QPushButton#primary {font-size:15px;border-radius:12px;padding:8px 16px;}');row.addWidget(self.start_button,0,Qt.AlignmentFlag.AlignVCenter)
+        self.stop_button=icon_button('stop','Durdur · oturumu bitirir ve kaydeder',self.stop_timer,46,'#C3CCD8','',16)
+        self.stop_button.setStyleSheet('QPushButton {border-radius:12px;padding:0;} QPushButton:disabled {background:transparent;border-color:#1A2330;}')
+        row.addWidget(self.stop_button,0,Qt.AlignmentFlag.AlignVCenter)
+        self.expand_button=icon_button('expand','Mini zamanlayıcıya geç (pencere küçülür, sayaç köşede kalır)',self.compact_mode,44,'#E3E9F1','iconbtn',24);row.addWidget(self.expand_button,0,Qt.AlignmentFlag.AlignVCenter)
+        for item in (self.timer_status,self.remaining):item.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+        t.addLayout(row);t.addWidget(line())
         bottom=QHBoxLayout();bottom.setSpacing(12)
-        self.timer_note=QLineEdit(); self.timer_note.setPlaceholderText('Oturum notu (isteğe bağlı)'); bottom.addWidget(self.timer_note,1)
-        bottom.addWidget(button('Süreyi elle ekle',self.manual_current))
+        self.today_hint=label('','rowhint');self.today_hint.setWordWrap(True);self.today_hint.setMinimumWidth(240);self.today_hint.setMaximumWidth(460);bottom.addWidget(self.today_hint,0,Qt.AlignmentFlag.AlignVCenter)
+        self.timer_note=QLineEdit();self.timer_note.setPlaceholderText('Oturum notu (isteğe bağlı)');bottom.addWidget(self.timer_note,1)
         self.finish_button=button('Günü erken kapat',self.finish_day)
         self.finish_button.setToolTip('Gün kendiliğinden gün bitiş saatinde kapanır; buna basman gerekmez.\nErken kapatırsan bundan sonraki çalışman yarına yazılır.')
         bottom.addWidget(self.finish_button)
-        self.day_end_label=label('','muted');bottom.addWidget(self.day_end_label)
-        t.addLayout(bottom);body.addWidget(strip)
-        line=QHBoxLayout();line.setSpacing(12);line.addWidget(label('Bugünün hedefleri','subtitle'));self.motto=label('','motto');line.addWidget(self.motto);line.addStretch();line.addWidget(button('+ Hedef Ekle',self.add_challenge));body.addLayout(line)
-        self.goal_grid=QGridLayout();self.goal_grid.setSpacing(14);body.addLayout(self.goal_grid)
-        self.build_upcoming(body)
-        week,w=panel();w.setSpacing(12)
-        whead=QHBoxLayout();whead.setSpacing(12);whead.addWidget(label('Son 7 gün','subtitle'));self.week_caption=label('','muted');whead.addWidget(self.week_caption);whead.addStretch();w.addLayout(whead)
+        self.day_end_label=label('','rowhint');bottom.addWidget(self.day_end_label)
+        t.addLayout(bottom);outer.addWidget(strip)
+        # Bugünün hedefleri: başlık satırı, kartlar.
+        line_row=QHBoxLayout();line_row.setSpacing(12);line_row.addWidget(label('Bugünün hedefleri','sectiontitle'));line_row.addSpacing(14)
+        line_row.addWidget(icon_label('clock','#C3CCD8',20),0,Qt.AlignmentFlag.AlignVCenter)
+        self.today_worked=label('','tilelabel');line_row.addWidget(self.today_worked,0,Qt.AlignmentFlag.AlignVCenter)
+        self.today_dot=label('•','tilelabel');line_row.addWidget(self.today_dot,0,Qt.AlignmentFlag.AlignVCenter)
+        self.today_summary=label('','tilelabel');line_row.addWidget(self.today_summary,0,Qt.AlignmentFlag.AlignVCenter);line_row.addSpacing(10)
+        self.motto=label('','motto');self.motto.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);line_row.addWidget(self.motto,1,Qt.AlignmentFlag.AlignVCenter)
+        add_goal=with_icon(button('Hedef ekle',self.add_challenge),'plus','#5FE0C2',16);add_goal.setObjectName('textlink');line_row.addWidget(add_goal);line_row.addSpacing(16)
+        all_goals=button('Tüm hedefler',lambda checked=False:self.show_page(1));all_goals.setObjectName('textlink');all_goals.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        with_icon(all_goals,'arrow-up-right','#5FE0C2',16);line_row.addWidget(all_goals);outer.addLayout(line_row)
+        self.goal_grid=QGridLayout();self.goal_grid.setSpacing(18);outer.addLayout(self.goal_grid)
+        # Haftalık hedefler ve bugünün görevleri yan yana.
+        self.bottom_row=QHBoxLayout();self.bottom_row.setSpacing(18);self._responsive_rows=[(self.bottom_row,1250)]
+        self.habit_frame,self.habit_layout_dash=panel();self.habit_frame.setObjectName('card');self.habit_layout_dash.setContentsMargins(22,18,22,18);self.habit_layout_dash.setSpacing(14)
+        self.bottom_row.addWidget(self.habit_frame,1)
+        self.build_upcoming(self.bottom_row)
+        outer.addLayout(self.bottom_row)
+        # Son 7 gün ve tırmanış kuralları.
+        week,w=panel();w.setContentsMargins(22,18,22,18);w.setSpacing(14)
+        whead=QHBoxLayout();whead.setSpacing(12);whead.addWidget(label('Son 7 gün','cardhead'));self.week_caption=label('','muted');whead.addWidget(self.week_caption);whead.addStretch();w.addLayout(whead)
         wrow=QHBoxLayout();wrow.setSpacing(24)
         self.week_layout=QHBoxLayout();self.week_layout.setSpacing(6);wrow.addLayout(self.week_layout,3)
         rules=QFrame();rules.setObjectName('tile');rules.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
@@ -262,17 +379,28 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         for kind,text in (('up','Bütün hedefler bitti: 1 adım yukarı'),('partial','Bazıları bitti: her biten hedef adımın bir payı (4 hedefte ¼ adım)'),('stay','Çalıştın ama hiçbiri bitmedi: yerinde kalırsın'),('down','Hiç çalışılmadı: 1 adım geri (başlangıçtan aşağı inilmez)'),('rest','Dinlenme günü: adım yok, yerinde kalırsın')):
             r=QHBoxLayout();r.setSpacing(10);r.addWidget(StepChip(kind,26));rule=label(text);rule.setWordWrap(True);r.addWidget(rule,1);rl.addLayout(r)
         hint=label('Fazla çalıştığın süre aynı hedefin en eski eksik gününü doldurur; dolan gün de sayılır. Boşluk yoksa birikim olarak kalır. Zirve, 30 gün içindeki çalışma günlerin kadardır; planı değiştirirsen yeniden hesaplanır.','muted');hint.setWordWrap(True);rl.addWidget(hint)
-        wrow.addWidget(rules,2);w.addLayout(wrow);body.addWidget(week)
-        badges,bl=panel();bl.setSpacing(12);bhead=QHBoxLayout();bhead.setSpacing(12);bhead.addWidget(label('Rozetler','subtitle'));self.badge_caption=label('','muted');bhead.addWidget(self.badge_caption);bhead.addStretch();bl.addLayout(bhead)
-        self.badge_layout=QHBoxLayout();self.badge_layout.setSpacing(6);bl.addLayout(self.badge_layout);body.addWidget(badges)
-        row=QHBoxLayout();row.setSpacing(14); self.metrics=[]
-        for title in ['Günlük Tamamlama','Gerçek Çalışma','Hedef Üstü Süre','En Uzun Seri']:
-            fr,l=panel();l.setSpacing(4);l.addWidget(label(title,'muted'));value=label('—','metric');l.addWidget(value);row.addWidget(fr,1);self.metrics.append(value)
+        wrow.addWidget(rules,2);w.addLayout(wrow);outer.addWidget(week)
+        badges,bl=panel();bl.setContentsMargins(22,18,22,18);bl.setSpacing(12);bhead=QHBoxLayout();bhead.setSpacing(12);bhead.addWidget(label('Rozetler','cardhead'));self.badge_caption=label('','muted');bhead.addWidget(self.badge_caption);bhead.addStretch();bl.addLayout(bhead)
+        self.badge_layout=QHBoxLayout();self.badge_layout.setSpacing(6);bl.addLayout(self.badge_layout);outer.addWidget(badges)
+        row=QHBoxLayout();row.setSpacing(18); self.metrics=[]
+        for title,name,tint in (('Günlük Tamamlama','target-arrow','#5FE0C2'),('Gerçek Çalışma','stopwatch','#78A9FF'),('Hedef Üstü Süre','hourglass','#F2C063'),('En Uzun Seri','flame','#F59E3D')):
+            fr,l=panel();l.setContentsMargins(20,16,20,16);inner=QHBoxLayout();inner.setSpacing(14);inner.addWidget(icon_label(name,tint,30),0,Qt.AlignmentFlag.AlignVCenter)
+            texts=QVBoxLayout();texts.setSpacing(2);texts.addWidget(label(title,'tilelabel'));value=label('—','tilevalue');texts.addWidget(value);inner.addLayout(texts,1)
+            l.addLayout(inner);row.addWidget(fr,1);self.metrics.append(value)
         self.metrics[0].setStyleSheet('color:#5FE0C2;');self.metrics[2].setStyleSheet('color:#F2C063;')
-        body.addLayout(row)
-        recent,l=panel(); h=QHBoxLayout(); h.addWidget(label('Son çalışmalar','subtitle')); h.addStretch(); h.addWidget(button('Tümünü Gör',lambda:self.show_page(3))); l.addLayout(h)
-        self.recent=QTableWidget(0,4);self.recent.setHorizontalHeaderLabels(['Hedef','Başlangıç','Gerçek Süre','Not']);self.setup_table(self.recent);self.recent.setFixedHeight(136);l.addWidget(self.recent);body.addWidget(recent)
-
+        outer.addLayout(row)
+        recent,l=panel();l.setContentsMargins(22,18,22,18); h=QHBoxLayout(); h.addWidget(label('Son çalışmalar','cardhead')); h.addStretch()
+        more=button('Tümünü gör',lambda:self.show_page(3));more.setObjectName('textlink');more.setLayoutDirection(Qt.LayoutDirection.RightToLeft);with_icon(more,'arrow-right','#5FE0C2',16);h.addWidget(more); l.addLayout(h)
+        self.recent=QTableWidget(0,4);self.recent.setHorizontalHeaderLabels(['Hedef','Başlangıç','Gerçek Süre','Not']);self.setup_table(self.recent);self.recent.setFixedHeight(136);l.addWidget(self.recent);outer.addWidget(recent)
+    def compact_mode(self):
+        """Tam ekran düğmesi: pencere küçülür, sayaç köşedeki mini zamanlayıcıda sürer."""
+        if self.timer.state not in ('running','paused') or not self.timer.challenge_id:
+            self.toast.announce('Zamanlayıcıyı başlatınca mini zamanlayıcıya geçebilirsin.');return
+        if not self._mini_enabled:
+            self.toast.announce('Mini zamanlayıcı Ayarlar’da kapalı.');return
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.hide();self._hidden_to_tray=True;self.update_mini()
+        else:self.showMinimized()
     def refresh_goals(self):
         """Bugünün hedef kartları: halka, ilerleme ve tek düğme."""
         today=self.workday.logical_day(datetime.now()); challenges=self.repo.list_challenges()
@@ -287,27 +415,43 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self.clear_layout(self.goal_grid); self._goal_cards={}; self._habit_cards={}
         if not challenges and not habits:
             self.goal_grid.addWidget(label('Henüz bir hedef yok. + Hedef Ekle ile ilk hedefini oluştur.','muted'),0,0);self.update_today();return
-        columns=max(2,min(4,len(challenges)+len(habits)))
+        columns=max(2,min(4,len(challenges)))
         for i,c in enumerate(challenges):
             goal=self.repo.day_goal(c['id'],today); unit=goal['unit'] if goal else c['unit']; target=goal['target'] if goal else c['target']
-            card=GlowCard(c['color']);card.setObjectName('glass');card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
-            v=QVBoxLayout(card);v.setContentsMargins(18,18,18,16);v.setSpacing(8)
-            ring=Ring(124);v.addWidget(ring,0,Qt.AlignmentFlag.AlignHCenter)
-            name=label(c['name'],'goalname');name.setAlignment(Qt.AlignmentFlag.AlignHCenter);name.setWordWrap(True);name.setToolTip(c['name']);v.addWidget(name)
-            amount_label=label('','muted');amount_label.setAlignment(Qt.AlignmentFlag.AlignHCenter);amount_label.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);v.addWidget(amount_label)
-            # Durum: renkli, belirgin bir etiket (geride / birikim / yolunda) ve altında bugünkü öneri.
-            state=label('','pill');state.setAlignment(Qt.AlignmentFlag.AlignCenter);state.setFixedHeight(28);v.addSpacing(2);v.addWidget(state,0,Qt.AlignmentFlag.AlignHCenter)
+            card=GlowCard(c['color']);card.setObjectName('glass');card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True);card.glow_y=108
+            v=QVBoxLayout(card);v.setContentsMargins(20,16,16,18);v.setSpacing(6)
+            top=QHBoxLayout();top.setSpacing(0)
+            mark=icon_label(goal_icon(c),c['color'],30);mark.setToolTip(c['name']);top.addWidget(mark,0,Qt.AlignmentFlag.AlignTop)
+            top.addStretch()
+            more=icon_button('more','Diğer işlemler',None,34,'#C3CCD8');more.clicked.connect(lambda checked=False,c=c,b=more:self.goal_menu(c,b));top.addWidget(more,0,Qt.AlignmentFlag.AlignTop)
+            v.addLayout(top);v.addSpacing(-30)
+            ring=Ring(156);v.addWidget(ring,0,Qt.AlignmentFlag.AlignHCenter);v.addSpacing(6)
+            name=label(c['name'],'goaltitle');name.setAlignment(Qt.AlignmentFlag.AlignHCenter);name.setWordWrap(True);name.setToolTip(c['name']);v.addWidget(name)
+            amount_label=label('','goalamount');amount_label.setAlignment(Qt.AlignmentFlag.AlignHCenter);amount_label.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);v.addWidget(amount_label)
+            left=label('','goalleft');left.setAlignment(Qt.AlignmentFlag.AlignHCenter);left.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);v.addWidget(left)
+            # Durum: renkli, belirgin bir etiket (geride / birikim / yolunda) ve altında bugünkü öneri (telafi).
+            state=label('','pill');state.setAlignment(Qt.AlignmentFlag.AlignCenter);state.setFixedHeight(28);v.addSpacing(4);v.addWidget(state,0,Qt.AlignmentFlag.AlignHCenter)
             # Öneri kartı genişletmez: dar kartta alt satıra kırılır, düğmeler yine aynı hizada kalır.
             advice=label(' ','rowhint');advice.setAlignment(Qt.AlignmentFlag.AlignHCenter|Qt.AlignmentFlag.AlignTop);advice.setWordWrap(True);advice.setMinimumHeight(18)
             advice.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);v.addWidget(advice);v.addStretch()
-            action=button('Başlat',lambda checked=False,c=c:self.goal_action(c));action.setMinimumHeight(40);v.addWidget(action)
-            self._goal_cards[c['id']]={'name':c['name'],'card':card,'ring':ring,'amount':amount_label,'state':state,'advice':advice,'button':action,'unit':unit,'target':target,'color':c['color'],'rest':bool(goal and goal['rest'])}
+            action=button('Başlat',lambda checked=False,c=c:self.goal_action(c));action.setMinimumHeight(38);action.setCursor(Qt.CursorShape.PointingHandCursor);v.addWidget(action)
+            self._goal_cards[c['id']]={'name':c['name'],'card':card,'ring':ring,'amount':amount_label,'left':left,'state':state,'advice':advice,'button':action,'unit':unit,'target':target,'color':c['color'],'rest':bool(goal and goal['rest']),'icon':goal_icon(c)}
             self.goal_grid.addWidget(card,i//columns,i%columns)
             self.paint_goal(c['id'],self.repo.progress(c['id'],today))
-        # Haftada X gün hedefleri aynı ızgarada, süre hedeflerinin arkasında.
-        self.build_habit_cards(len(challenges),columns)
+        # Haftada X gün hedefleri kartların altındaki "Haftalık hedef" kutusunda.
+        self.build_habit_cards(0,columns)
         for column in range(columns):self.goal_grid.setColumnStretch(column,1)
         self.paint_balances();self.update_today()
+    def goal_menu(self,c,anchor):
+        """Kartın … menüsü: kartın düğmesiyle aynı işler ve hedefin diğer işlemleri."""
+        today=self.workday.logical_day(datetime.now());menu=QMenu(self)
+        card=self._goal_cards.get(c['id'])
+        if card:menu.addAction(card['button'].text(),lambda c=c:self.goal_action(c))
+        menu.addAction('Bugünün kaydı · süre ekle',lambda c=c,d=today:self.open_day(c,d))
+        menu.addSeparator()
+        menu.addAction('Düzenle',lambda c=c:self.edit_challenge(c))
+        menu.addAction('Hedefler sayfasında göster',lambda:self.show_page(1))
+        self.show_menu(menu,anchor)
     def update_today(self):
         """Bugün özeti: kalan toplam süre, gün bitimine kalan zaman ve sıradaki hedef."""
         cards=[(ident,g) for ident,g in self._goal_cards.items() if not g['rest']]
@@ -327,6 +471,10 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             summary=' · '.join(parts);tight=left is not None and remaining>left
             hint=until+(' · bugünün hepsi artık yetişmiyor, en önemlisinden başla' if tight else '')
         self.today_summary.setText(summary);self.today_hint.setText(hint)
+        if hasattr(self,'today_worked'):
+            worked=sum(g.get('actual',0.0) for g in self._goal_cards.values() if g['unit']=='seconds')
+            self.today_worked.setText(f'{hours_text(worked)} çalıştın' if self._goal_cards else '')
+            self.today_worked.setVisible(bool(self._goal_cards));self.today_dot.setVisible(bool(self._goal_cards) and bool(summary))
     def goal_chosen(self,*_):
         """Hedef açılır listeden elle seçildi: boştayken bu seçim korunur."""
         self._chosen_goal=self.timer_combo.currentData()
@@ -372,8 +520,15 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         g['amount'].setText(amount(actual,'check') if unit=='check' else shown_amount(actual,unit)+' / '+amount(target,unit))
         if running:g['ring'].set_state(share/100,duration(int(self.timer.elapsed)),'ÇALIŞIYOR',False,color)
         elif paused:g['ring'].set_state(share/100,duration(int(self.timer.elapsed)),'DURAKLADI',False,color)
-        elif done:g['ring'].set_state(1,'','',True,color)
+        elif done:g['ring'].set_state(1,'%100','',True,color)
         else:g['ring'].set_state(share/100,whole_percent(share),'DİNLENME' if g['rest'] else '',False,color)
+        if 'left' in g:
+            if done:left,tone='✓  Tamamlandı','#5FE0C2'
+            elif g['rest']:left,tone='Dinlenme günü · çalışmak isteğe bağlı','#AEB9C7'
+            elif unit=='check':left,tone='Bugün henüz işaretlenmedi','#AEB9C7'
+            else:left,tone=(hours_text(max(0.0,target-actual)) if unit=='seconds' else amount(max(0.0,target-actual),unit))+' kaldı','#AEB9C7'
+            g['left'].setText(left)
+            if g.get('left_tone')!=tone:g['left_tone']=tone;g['left'].setStyleSheet(f'color:{tone};'+('font-weight:800;font-size:15px;' if done else ''))
         if unit!='seconds':text='Tamamlandı' if done else ('İşaretle' if unit=='check' else 'İlerleme ekle')
         elif running:text='Duraklat'
         elif paused:text='Devam Et'
@@ -383,7 +538,9 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         if g.get('look')!=look:
             # Stil yalnız durum değişince yeniden uygulanır; her saniye yeniden hesaplanmaz.
             g['look']=look
-            g['button'].setStyleSheet(f"QPushButton {{background:{color};color:#070B12;font-weight:800;border:none;}}" if running else f"QPushButton {{border:1.5px solid {color};font-weight:800;}}")
+            tint=QColor(color)
+            g['button'].setStyleSheet(f"QPushButton {{background:{color};color:#070B12;font-weight:800;border:none;border-radius:10px;}}" if running else
+                f"QPushButton {{background:rgba({tint.red()},{tint.green()},{tint.blue()},18);border:1.5px solid rgba({tint.red()},{tint.green()},{tint.blue()},150);border-radius:10px;font-weight:800;}} QPushButton:hover {{background:rgba({tint.red()},{tint.green()},{tint.blue()},45);}}")
             g['card'].setStyleSheet(f"QFrame#glass {{border:2px solid {color};}}" if running else '')
         g['card'].set_glow(color,.30 if running else (.24 if done else .13))
         g['done']=bool(done);g['actual']=float(actual)
@@ -532,7 +689,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
                     days.append(((g['period_id'],g['rest'],g['target'],g['unit']) if g else None,self.repo.progress(c['id'],day)))
             parts.append((c['id'],c['name'],c['color'],c['unit'],c['target'],period and (period['id'],period['start_date'],period['end_date'],tuple(period['weekdays'])),days,streaks.get(c['id'])))
         parts.append(sorted((key[0],key[1].isoformat(),round(value,6)) for key,value in self._credits.items()))
-        parts.append([(g['challenge_id'],round(g['balance'],6)) for g in (self._accounts or {}).get('goals',[])])
+        parts.append([(g['challenge_id'],round(g['balance'],6),round(g['windows']['period']['target'],3),round(g['windows']['period']['remaining'],3),round(g.get('suggestion') or 0,3)) for g in (self._accounts or {}).get('goals',[])])
         return repr(parts)
     def refresh_badges(self,streaks=None):
         """Rozetler: kazanılanlar renkli, sıradakiler ilerlemesiyle."""
@@ -550,7 +707,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             note=label(b['progress'],'badgehint');note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
             column.addWidget(title);column.addWidget(note);self.badge_layout.addLayout(column,1)
     def stat_box(self,title,value,color=None):
-        box=QVBoxLayout();box.setSpacing(1);box.addWidget(label(title,'statlabel'));shown=label(value,'statvalue');box.addWidget(shown)
+        box=QVBoxLayout();box.setSpacing(3);box.addWidget(label(title,'statlabel'));shown=label(value,'statvalue');box.addWidget(shown)
         if color:shown.setStyleSheet(f'color:{color};')
         return box
     def refresh_cards(self,streaks=None):
@@ -565,25 +722,33 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self.clear_layout(self.challenge_layout); self._card_live={}
         if not challenges:self.challenge_layout.addWidget(label('Henüz bir hedef yok. İlk hedefini ekleyerek başlayabilirsin.','muted'),0,0)
         for index,challenge in enumerate(challenges):
-            color=challenge['color'];f,l=panel();l.setContentsMargins(20,18,20,16);l.setSpacing(10)
+            color=challenge['color'];f,l=panel();l.setContentsMargins(22,18,22,16);l.setSpacing(12)
             periods=self.repo.periods(challenge['id']); period=next((p for p in reversed(periods) if self.to_date(p['start_date'])<=today<=self.to_date(p['end_date'])),periods[-1] if periods else None)
             goal=self.repo.day_goal(challenge['id'],today); actual=self.repo.progress(challenge['id'],today)
             current_unit=goal['unit'] if goal else challenge['unit']
             current_target=goal['target'] if goal else challenge['target']
-            head=QHBoxLayout();head.setSpacing(8)
-            dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f'background:{color};border-radius:5px;');head.addWidget(dot)
-            title=label(challenge['name'],'cardtitle');title.setWordWrap(True);title.setToolTip(challenge['name']);head.addWidget(title,1)
-            target_chip=label(self.target_text(current_target,current_unit),'chip');target_chip.setStyleSheet(f'color:{color};');head.addWidget(target_chip)
+            tint=QColor(color)
+            head=QHBoxLayout();head.setSpacing(12)
+            head.addWidget(icon_box(goal_icon(challenge),color,42,22))
+            title=label(challenge['name'],'cardhead');title.setWordWrap(True);title.setToolTip(challenge['name']);head.addWidget(title,1)
+            target_chip=label(self.target_text(current_target,current_unit),'chip')
+            target_chip.setStyleSheet(f'color:{color};background:rgba({tint.red()},{tint.green()},{tint.blue()},34);border-radius:12px;padding:5px 14px;');head.addWidget(target_chip)
             if period:head.addWidget(label(self.weekdays_text(period['weekdays']),'chip'))
+            more=icon_button('more','Hedef işlemleri',None,34,'#C3CCD8');more.clicked.connect(lambda checked=False,c=challenge,b=more:self.card_menu(c,b));head.addWidget(more)
             l.addLayout(head)
-            today_row=QHBoxLayout();today_row.setSpacing(10)
-            amount_label=label(shown_amount(actual,current_unit)+' / '+amount(current_target,current_unit),'muted');amount_label.setToolTip('Bugünkü ilerleme');today_row.addWidget(amount_label)
-            progress=QProgressBar(); progress.setTextVisible(False); progress.setFixedHeight(4);progress.setValue(int(completion_percent(actual,current_target)))
-            progress.setStyleSheet(f"QProgressBar::chunk {{background:{color};}}"); today_row.addWidget(progress,1);l.addLayout(today_row)
-            self._card_live[challenge['id']]=(amount_label,progress,current_target,current_unit)
+            today_row=QHBoxLayout();today_row.setSpacing(12)
+            today_row.addWidget(label('Bugün','rowhint'))
+            amount_label=label(shown_amount(actual,current_unit)+' / '+amount(current_target,current_unit),'rowvalue');amount_label.setToolTip('Bugünkü ilerleme');today_row.addWidget(amount_label)
+            progress=QProgressBar(); progress.setTextVisible(False); progress.setFixedHeight(6);progress.setValue(int(completion_percent(actual,current_target)))
+            progress.setStyleSheet(f"QProgressBar {{background:#1E2A3B;border-radius:3px;}} QProgressBar::chunk {{background:{color};border-radius:3px;}}"); today_row.addWidget(progress,1)
+            done_today=is_complete(completion_percent(actual,current_target))
+            left_label=label('','rowvalue');left_label.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter);today_row.addWidget(left_label)
+            l.addLayout(today_row)
+            self._card_live[challenge['id']]=(amount_label,progress,current_target,current_unit,left_label)
+            self.paint_card_left(challenge['id'],actual)
             if period:
                 start=self.to_date(period['start_date']);end=self.to_date(period['end_date']);done=end<today;days=(end-start).days+1
-                strip=QHBoxLayout();strip.setSpacing(3);full=counted=made_up=0;total=0.0
+                strip=QHBoxLayout();strip.setSpacing(4);full=counted=made_up=0;total=0.0
                 for i in range(days):
                     day=start+timedelta(days=i); g=self.repo.day_goal(challenge['id'],day); a=self.repo.progress(challenge['id'],day)
                     if g and g['period_id']!=period['id']:g=None
@@ -597,56 +762,120 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
                         if complete:full+=1;counted+=1
                         elif filled:made_up+=1;counted+=1
                         elif day<today:counted+=1
-                    bg={'Gelecek':'#121A26','Dinlenme':'#1A2330','Tamamlandı':color,'Telafi':blend(color),'Kısmi':'#8A6B34','Kaçırıldı':'#3A4658','Bugün':'#121A26'}[status]
-                    edge='2px solid #EEF2F6' if day==today else ('1px solid '+color if status=='Telafi' else '1px solid '+bg)
-                    cell=QPushButton('');cell.setMinimumSize(5,26);cell.setMaximumHeight(26);cell.setCursor(Qt.CursorShape.PointingHandCursor)
-                    cell.setStyleSheet(f"QPushButton {{background:{bg};border:{edge};border-radius:5px;padding:0;min-width:5px;}} QPushButton:hover {{border:2px solid #EEF2F6;}}")
+                    share=completion_percent(a+credit,g['target'])/100 if g and g['target'] else 0.0
+                    cell=DayCell(status,color,share,day==today,blend(color))
                     note=f"\n+{amount(credit,g['unit'])} telafi (sonradan fazla çalışmayla)" if credit>0 else ''
                     cell.setToolTip(f"{day:%d.%m.%Y} · {'Sonradan tamamlandı' if status=='Telafi' else status}\n{amount(a,g['unit'] if g else challenge['unit'])}{note}"); cell.setAccessibleName(f"{challenge['name']} {day:%d.%m.%Y} {status}")
                     cell.clicked.connect(lambda checked=False,c=challenge,d=day:self.open_day(c,d)); strip.addWidget(cell,1)
                 l.addLayout(strip)
-                caption=f"{start:%d.%m} – {end:%d.%m.%Y}  ·  " + ('Dönem bitti' if done else f"{max(0,min(days,(today-start).days+1))}. gün / {days}")
-                caption_label=label(caption,'statlabel');l.addWidget(caption_label)
+                dates=QHBoxLayout();dates.setSpacing(8)
+                dates.addWidget(label(f"{start.day} {MONTHS[start.month-1][:3]} {start.year}",'rowhint'));dates.addStretch()
+                caption=('Dönem bitti' if done else f"{max(0,min(days,(today-start).days+1))}. gün / {days}")
+                caption_label=label(caption,'rowvalue');caption_label.setStyleSheet(f'color:{color};');caption_label.setToolTip(f"{start:%d.%m} – {end:%d.%m.%Y}");dates.addWidget(caption_label);dates.addStretch()
+                dates.addWidget(label(f"{end.day} {MONTHS[end.month-1][:3]} {end.year}",'rowhint'));l.addLayout(dates)
+                l.addWidget(line())
                 streak=streaks.get(challenge['id'],{'current':0,'longest':0})
-                stats=QHBoxLayout();stats.setSpacing(28)
+                stats=QHBoxLayout();stats.setSpacing(16)
                 stats.addLayout(self.stat_box('Seri',f"{streak['current']} gün"));stats.addLayout(self.stat_box('Rekor',f"{streak['longest']} gün"))
                 stats.addLayout(self.stat_box('Tam gün',f"{full+made_up} / {counted}"+(f' · {made_up} telafi' if made_up else '')))
                 account=accounts.get(challenge['id'])
                 if account and current_unit!='check':
-                    text,_,tone=self.balance_text(account);stats.addLayout(self.stat_box('Durum',text or 'Yolunda',tone))
+                    text,_,tone=self.balance_text(account);stats.addLayout(self.stat_box('Durum',text or 'Yolunda',tone if text else AHEAD))
+                stats.addStretch()
                 stats.addLayout(self.stat_box('Toplam',hours_text(total) if current_unit=='seconds' else (f'{full} gün' if current_unit=='check' else amount(total,current_unit))))
-                stats.addStretch();l.addLayout(stats)
+                l.addLayout(stats)
+                # Dönem hedefi: 30 günün toplamı, kalanı ve gerideyse günlük telafi önerisi.
+                if account and current_unit!='check':
+                    w=account['windows']['period'];foot=QFrame();foot.setObjectName('subtile');foot.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
+                    fl=QHBoxLayout(foot);fl.setContentsMargins(12,9,14,9);fl.setSpacing(8)
+                    fl.addWidget(icon_label('stopwatch',color,18));fl.addWidget(label(f"Dönem hedefi {quantity(w['target'],current_unit)}",'rowvalue'))
+                    behind=account['balance']<-1e-9
+                    tail=f"{quantity(w['remaining'],current_unit)} kaldı"
+                    if behind and account.get('suggestion'):tail+=f" · Telafi için günde +{extra_text(account['suggestion'],current_unit)}"
+                    rest_label=label(tail,'rowvalue');rest_label.setStyleSheet(f"color:{BEHIND if behind else '#C3CCD8'};");rest_label.setWordWrap(True);rest_label.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter)
+                    fl.addWidget(rest_label,1)
+                    l.addWidget(foot)
             else:l.addWidget(label('Bu hedefin henüz bir dönemi yok.','muted'))
-            buttons=QHBoxLayout();buttons.setSpacing(8)
-            buttons.addWidget(button('Düzenle',lambda checked=False,c=challenge:self.edit_challenge(c)))
-            buttons.addWidget(button('Yeni 30 Gün Başlat',lambda checked=False,c=challenge:self.restart_challenge(c)));buttons.addStretch()
-            archive=button('Arşivle',lambda checked=False,c=challenge:self.archive_challenge(c));archive.setObjectName('ghost');buttons.addWidget(archive)
-            remove=button('Sil',lambda checked=False,c=challenge:self.delete_challenge(c));remove.setObjectName('ghost');remove.setToolTip('Hedefi ve bütün kayıtlarını kalıcı olarak siler (önce yedek alınır).');buttons.addWidget(remove)
-            l.addLayout(buttons);f.setMinimumHeight(l.sizeHint().height());self.challenge_layout.addWidget(f,index//2,index%2)
+            f.setMinimumHeight(l.sizeHint().height());self.challenge_layout.addWidget(f,index//2,index%2)
         for column in range(2):self.challenge_layout.setColumnStretch(column,1)
 
     def build_challenges(self):
-        _,outer=self.page(); self.heading(outer,'Hedefler','Her hedefin 30 günü, serisi ve toplamı. Bir güne tıklayıp o günün kaydını açabilirsin.')
-        row=QHBoxLayout();row.setSpacing(12); row.addWidget(button('+ Hedef Ekle',self.add_challenge,True));row.addSpacing(8)
-        for name,color,edge in [('Tam gün','#5FE0C2','#2A3644'),('Sonradan tamamlandı',blend('#5FE0C2'),'#5FE0C2'),('Kısmi','#8A6B34','#2A3644'),('Boş gün','#3A4658','#2A3644'),('Dinlenme / gelecek','#1A2330','#2A3644')]:
-            dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f'background:{color};border:1px solid {edge};border-radius:3px;');row.addWidget(dot);row.addWidget(label(name,'muted'))
-        row.addStretch()
-        self.archived_cb=QCheckBox('Arşivlenenleri göster'); self.archived_cb.toggled.connect(self.refresh_challenges); row.addWidget(self.archived_cb); outer.addLayout(row)
-        self.challenge_layout=QGridLayout();self.challenge_layout.setSpacing(14);outer.addLayout(self.challenge_layout)
+        _,outer=self.page();outer.setSpacing(16);outer.setContentsMargins(24,18,24,24)
+        self.goals_banner=self.heading(outer,'Hedefler','Her hedefin 30 günü, serisi ve toplamı. Bir güne tıklayıp o günün kaydını açabilirsin.','hedefler',True)
+        self.goals_banner.eyebrow.setProperty('fixed',True);self.goals_banner.eyebrow.setStyleSheet('color:#C9B8FF;')
+        row=QHBoxLayout();row.setSpacing(14)
+        tabs,items=seg_bar([('active','Aktif hedefler'),('archive','Arşiv')],'active')
+        self.active_tab=items['active'];self.archived_cb=items['archive']
+        self.archived_cb.setToolTip('Arşivlenen hedefler ve haftalık hedefler: geri alma, yeni dönem, silme.')
+        self.archived_cb.toggled.connect(lambda checked:(self.refresh_challenges(),self.paint_goal_tabs()))
+        row.addWidget(tabs);row.addStretch()
+        for name,color,edge,kind in [('Tam','#5FE0C2','#5FE0C2','full'),('Kısmi','#F2C063','#F2C063','half'),('Sonradan tamamlandı',blend('#5FE0C2'),'#5FE0C2','full'),('Boş gün','#3A4658','#3A4658','full'),('Dinlenme','#5B6778','#5B6778','dash'),('Bugün','transparent','#EEF2F6','ring')]:
+            dot=label('');dot.setFixedSize(14,14)
+            if kind=='dash':dot.setStyleSheet(f'border:none;border-bottom:2px solid {color};margin:6px 2px;')
+            elif kind=='ring':dot.setStyleSheet(f'background:transparent;border:1.5px solid {edge};border-radius:4px;')
+            elif kind=='half':dot.setStyleSheet(f'background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #1E2A3B,stop:0.5 #1E2A3B,stop:0.51 {color},stop:1 {color});border-radius:4px;')
+            else:dot.setStyleSheet(f'background:{color};border:1px solid {edge};border-radius:4px;')
+            row.addWidget(dot);row.addWidget(label(name,'rowhint'));row.addSpacing(4)
+        add=with_icon(button('Hedef ekle',self.add_challenge,True),'plus','#06231D',16);add.setMinimumHeight(42);row.addSpacing(6);row.addWidget(add)
+        outer.addLayout(row)
+        self.active_box=QWidget();active=QVBoxLayout(self.active_box);active.setContentsMargins(0,0,0,0);active.setSpacing(16)
+        self.challenge_layout=QGridLayout();self.challenge_layout.setSpacing(18);active.addLayout(self.challenge_layout)
+        outer.addWidget(self.active_box)
         self.build_habit_manage(outer)
-        self.archived_title=label('Arşivlenen hedefler','subtitle');self.archived_title.hide();outer.addWidget(self.archived_title)
-        self.manage_layout=QGridLayout();self.manage_layout.setSpacing(14);outer.addLayout(self.manage_layout);outer.addStretch()
+        self.archived_title=label('Arşivlenen hedefler','sectiontitle');self.archived_title.hide();outer.addWidget(self.archived_title)
+        self.manage_layout=QGridLayout();self.manage_layout.setSpacing(18);outer.addLayout(self.manage_layout);outer.addStretch()
+    def card_menu(self,c,anchor):
+        """Hedef kartının … menüsü: eskiden kartın altındaki düğmeler."""
+        menu=QMenu(self)
+        menu.addAction('Düzenle',lambda c=c:self.edit_challenge(c))
+        menu.addAction('Yeni 30 Gün Başlat',lambda c=c:self.restart_challenge(c))
+        menu.addAction('Bugünün kaydını aç',lambda c=c:self.open_day(c,self.workday.logical_day(datetime.now())))
+        menu.addSeparator()
+        menu.addAction('Arşivle',lambda c=c:self.archive_challenge(c))
+        remove=menu.addAction('Sil (önce yedek alınır)',lambda c=c:self.delete_challenge(c))
+        remove.setToolTip('Hedefi ve bütün kayıtlarını kalıcı olarak siler (önce yedek alınır).')
+        self.show_menu(menu,anchor)
+    def paint_card_left(self,ident,actual):
+        live=self._card_live.get(ident)
+        if not live or len(live)<5:return
+        target,unit,left=live[2],live[3],live[4]
+        if is_complete(completion_percent(actual,target)):left.setText('Tamamlandı');left.setStyleSheet('color:#5FE0C2;')
+        elif unit=='check':left.setText('Bekliyor');left.setStyleSheet('color:#C3CCD8;')
+        else:left.setText((hours_text(max(0.0,target-actual)) if unit=='seconds' else amount(max(0.0,target-actual),unit))+' kaldı');left.setStyleSheet('color:#C3CCD8;')
+    def paint_goal_tabs(self):
+        archive=self.archived_cb.isChecked()
+        if self.active_tab.isChecked()==archive:self.active_tab.setChecked(not archive)
+        self.active_box.setVisible(not archive);self.fit_pages()
+    def refresh_goals_banner(self,today):
+        """Hedefler başlığı: şimdiki dönemin tarihleri ve planın kısa özeti."""
+        if not hasattr(self,'goals_banner'):return
+        challenges=self.repo.list_challenges();spans=[];groups={}
+        for c in challenges:
+            periods=self.repo.periods(c['id']);p=next((p for p in reversed(periods) if self.to_date(p['start_date'])<=today<=self.to_date(p['end_date'])),None)
+            if p:
+                spans.append((self.to_date(p['start_date']),self.to_date(p['end_date'])))
+                key=self.weekdays_text(p['weekdays']);groups[key]=groups.get(key,0)+1
+        short=['OCA','ŞUB','MAR','NİS','MAY','HAZ','TEM','AĞU','EYL','EKİ','KAS','ARA']
+        if spans:
+            first,last=min(a for a,_ in spans),max(b for _,b in spans)
+            self.goals_banner.eyebrow.setText(f"{first.day} {short[first.month-1]} {first.year} – {last.day} {short[last.month-1]} {last.year}")
+        self.goals_banner.eyebrow.setVisible(bool(spans))
+        parts=[(f'{key.lower()} her gün' if key in ('Hafta içi','Hafta sonu') else key)+f' {count} hedef' for key,count in groups.items()]
+        parts=[p[0].upper()+p[1:] for p in parts]
+        parts+=[f"Haftada {h['per_week']} gün {h['name']}" for h in self.repo.list_habits()]
+        self.goals_banner.sub_label.setText(' · '.join(parts) if parts else 'Her hedefin 30 günü, serisi ve toplamı. Bir güne tıklayıp o günün kaydını açabilirsin.')
     def refresh_challenges(self):
         """Arşivlenen hedefler: geri alma ve yeni dönem."""
         self.refresh_habit_manage()
         self.clear_layout(self.manage_layout)
         archived=[c for c in self.repo.list_challenges(True) if c['archived']] if self.archived_cb.isChecked() else []
         self.archived_title.setVisible(bool(archived))
+        if hasattr(self,'active_box'):self.active_box.setVisible(not self.archived_cb.isChecked())
         if self.archived_cb.isChecked() and not archived:self.manage_layout.addWidget(label('Arşivlenmiş hedef yok.','muted'),0,0)
         for i,c in enumerate(archived):
-            f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8)
-            head=QHBoxLayout();head.setSpacing(8);dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f"background:{c['color']};border-radius:5px;");head.addWidget(dot)
-            name=label(c['name'],'cardtitle');name.setWordWrap(True);head.addWidget(name,1);head.addWidget(label(self.target_text(c['target'],c['unit']),'chip'));head.addWidget(label('Arşivde','chip'));l.addLayout(head)
+            f,l=panel();l.setContentsMargins(22,18,22,16);l.setSpacing(10)
+            head=QHBoxLayout();head.setSpacing(12);head.addWidget(icon_box(goal_icon(c),c['color'],40,22))
+            name=label(c['name'],'cardhead');name.setWordWrap(True);head.addWidget(name,1);head.addWidget(label(self.target_text(c['target'],c['unit']),'chip'));head.addWidget(label('Arşivde','chip'));l.addLayout(head)
             ps=self.repo.periods(c['id']); p=ps[-1] if ps else None
             l.addWidget(label(f"Son dönem: {self.to_date(p['start_date']):%d.%m.%Y} – {self.to_date(p['end_date']):%d.%m.%Y}" if p else 'Dönem yok','muted'))
             buttons=QHBoxLayout();buttons.setSpacing(8)
@@ -976,51 +1205,77 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         """Ayar satırı: solda başlık ve açıklama, sağda anahtar ya da alan."""
         frame=QFrame();frame.setObjectName('rowfirst' if first else 'row');frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
         row=QHBoxLayout(frame);row.setContentsMargins(0,12,0,12);row.setSpacing(16)
-        texts=QVBoxLayout();texts.setSpacing(2);texts.addWidget(label(title,'rowtitle'));note=label(hint,'rowhint');note.setWordWrap(True);texts.addWidget(note)
+        texts=QVBoxLayout();texts.setSpacing(3);name=label(title,'setname');name.setStyleSheet('font-size:16px;font-weight:600;');texts.addWidget(name);note=label(hint,'rowhint');note.setWordWrap(True);texts.addWidget(note)
         row.addLayout(texts,1);row.addWidget(control,0,Qt.AlignmentFlag.AlignVCenter);layout.addWidget(frame)
+    def settings_card(self,column,title,icon,color):
+        """Ayarlar kartı: renkli ikon kutusu ve başlık; altına satırlar eklenir."""
+        frame,layout=panel();layout.setContentsMargins(22,18,22,14);layout.setSpacing(0)
+        head=QHBoxLayout();head.setSpacing(14);head.addWidget(icon_box(icon,color,46,24));title_label=label(title,'cardhead');title_label.setStyleSheet('font-size:21px;font-weight:800;')
+        head.addWidget(title_label,1);layout.addLayout(head);layout.addSpacing(10);column.addWidget(frame)
+        return frame,layout
     def build_settings(self):
-        _,outer=self.page(); self.heading(outer,'Ayarlar','Çalışma ritmin, bildirimler ve verilerinin güvenliği.')
+        _,outer=self.page();outer.setSpacing(16);outer.setContentsMargins(24,18,24,24)
+        self.heading(outer,'Ayarlar','Çalışma saatlerini, bildirimleri ve yedeklerini yönet.')
         self._settings_loading=True
         self._settings_timer=QTimer(self);self._settings_timer.setSingleShot(True);self._settings_timer.setInterval(700);self._settings_timer.timeout.connect(self.autosave)
-        columns=QHBoxLayout();columns.setSpacing(16);left=QVBoxLayout();left.setSpacing(14);right=QVBoxLayout();right.setSpacing(14)
-        f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(0);l.addWidget(label('Çalışma düzeni','subtitle'));l.addSpacing(6)
-        self.cutoff=QTimeEdit(QTime.fromString(self.repo.get_setting('cutoff','04:00'),'HH:mm'));self.cutoff.setFixedWidth(92); self.cutoff.setDisplayFormat('HH:mm');self.cutoff.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setting_row(l,'Çalışma günü bitişi','Bu saatten önceki çalışma bir önceki güne yazılır.',self.cutoff,True)
-        self.autostart=Toggle(startup_title()); self.autostart.setChecked(self.repo.get_setting('startup',False))
-        self.setting_row(l,startup_title(),'Bilgisayar açılınca '+('menü çubuğunda' if IS_MAC else 'tepside')+' hazır bekler.',self.autostart)
-        self.mini_cb=Toggle('Pencere tepsideyken mini zamanlayıcıyı göster'); self._mini_enabled=bool(self.repo.get_setting('mini_timer',True)); self.mini_cb.setChecked(self._mini_enabled)
-        self.setting_row(l,'Mini zamanlayıcı','Pencere tepsideyken köşede küçük bir sayaç gösterir.',self.mini_cb)
-        self.target_notify=Toggle('Günlük hedef tamamlandığında bildir'); self.target_notify.setChecked(self.repo.get_setting('target_notifications',True))
-        self.setting_row(l,'Hedef tamamlanınca bildir','Bir hedefin günlük miktarına ulaştığında.',self.target_notify)
-        self.end_notify=Toggle('Çalışma günü bitmeden 15 dakika önce bildir'); self.end_notify.setChecked(self.repo.get_setting('end_notifications',True))
-        self.setting_row(l,'Gün bitmeden 15 dakika önce bildir','Son kayıtları gözden geçirebilmen için.',self.end_notify)
-        self.break_notify=Toggle('Aralıksız çalışınca mola hatırlat');self.break_notify.setChecked(bool(self.repo.get_setting('break_reminders',True)))
-        self.setting_row(l,'Mola hatırlatıcısı','Zamanlayıcı aralıksız çalışınca mola vermeni, mola dolunca devam etmeni hatırlatır.',self.break_notify)
+        columns=QHBoxLayout();columns.setSpacing(18);left=QVBoxLayout();left.setSpacing(18);right=QVBoxLayout();right.setSpacing(18)
+        self._responsive_rows=getattr(self,'_responsive_rows',[])+[(columns,1000)]
+        # Çalışma düzeni
+        f,l=self.settings_card(left,'Çalışma düzeni','stopwatch','#5FE0C2')
+        self.cutoff=QTimeEdit(QTime.fromString(self.repo.get_setting('cutoff','04:00'),'HH:mm'));self.cutoff.setFixedWidth(110); self.cutoff.setDisplayFormat('HH:mm');self.cutoff.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setting_row(l,'Gün bitiş saati','Bu saatten önceki çalışma bir önceki güne yazılır.',self.cutoff,True)
         times=QWidget();tl=QHBoxLayout(times);tl.setContentsMargins(0,0,0,0);tl.setSpacing(8)
         self.break_work=CompactNumberBox();self.break_rest=CompactNumberBox()
         for box,low,high,key,default,tip in ((self.break_work,5,240,'break_work_minutes',50,'Aralıksız çalışma süresi'),(self.break_rest,1,120,'break_rest_minutes',10,'Mola süresi')):
             box.setDecimals(0);box.setRange(low,high);box.setSuffix(' dk');box.setFixedWidth(92);box.setAlignment(Qt.AlignmentFlag.AlignCenter);box.setToolTip(tip);box.setValue(self.stored_minutes(key,default,low,high));tl.addWidget(box)
         self.setting_row(l,'Çalışma ve mola süresi','Önce aralıksız çalışma, sonra mola süresi (dakika).',times)
+        self.mini_cb=Toggle('Pencere tepsideyken mini zamanlayıcıyı göster'); self._mini_enabled=bool(self.repo.get_setting('mini_timer',True)); self.mini_cb.setChecked(self._mini_enabled)
+        self.setting_row(l,'Mini zamanlayıcı','Pencere '+('menü çubuğundayken' if IS_MAC else 'tepsideyken')+' köşede küçük bir sayaç gösterir.',self.mini_cb)
+        self.autostart=Toggle(startup_title()); self.autostart.setChecked(self.repo.get_setting('startup',False))
+        self.setting_row(l,startup_title(),'Bilgisayar açılınca '+('menü çubuğunda' if IS_MAC else 'tepside')+' hazır bekler.',self.autostart)
+        l.addSpacing(6);self.settings_status=label('Değişiklikler kendiliğinden kaydedilir.','rowhint');l.addWidget(self.settings_status)
+        # Bildirimler
+        f,l=self.settings_card(left,'Bildirimler','bell','#B49BFA')
+        self.target_notify=Toggle('Günlük hedef tamamlandığında bildir'); self.target_notify.setChecked(self.repo.get_setting('target_notifications',True))
+        self.setting_row(l,'Hedef tamamlandığında','Bir hedefin günlük miktarına ulaştığında.',self.target_notify,True)
+        self.end_notify=Toggle('Çalışma günü bitmeden 15 dakika önce bildir'); self.end_notify.setChecked(self.repo.get_setting('end_notifications',True))
+        self.setting_row(l,'Gün sonu hatırlatması','Çalışma günü bitmeden 15 dakika önce; son kayıtları gözden geçirebilmen için.',self.end_notify)
+        self.break_notify=Toggle('Aralıksız çalışınca mola hatırlat');self.break_notify.setChecked(bool(self.repo.get_setting('break_reminders',True)))
+        self.setting_row(l,'Mola hatırlatması','Zamanlayıcı aralıksız çalışınca mola vermeni, mola dolunca devam etmeni hatırlatır.',self.break_notify)
+        notices=button('Göster',self.show_notices);notices.setObjectName('outline');notices.setMinimumWidth(92)
+        self.setting_row(l,'Son bildirimler','Üst menüdeki zil de aynı listeyi açar.',notices)
         self.load_break_settings()
-        l.addSpacing(8);self.settings_status=label('Değişiklikler kendiliğinden kaydedilir.','rowhint');l.addWidget(self.settings_status);left.addWidget(f)
-        self.build_sync_panel(right)
-        self.build_update_panel(right)
-        f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(0);l.addWidget(label('Kayıtlar','subtitle'));l.addSpacing(6)
-        history=button('Aç  ›',lambda checked=False:self.show_page(3));history.setMinimumWidth(92)
-        self.setting_row(l,'Geçmiş oturumlar','Kaydedilen bütün çalışma oturumlarını gör, düzelt, sil ya da elle kayıt ekle.',history,True)
-        right.addWidget(f)
-        f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(10);l.addWidget(label('Yedekleme','subtitle'))
+        # Senkronizasyon ve yedekleme
+        f,l=self.settings_card(right,'Senkronizasyon ve yedekleme','cloud','#78A9FF')
+        self.build_sync_panel(l)
         note=QFrame();note.setObjectName('note');note.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True);nl=QVBoxLayout(note);nl.setContentsMargins(14,10,14,10)
-        self.backup_status=label('','soft'); self.backup_status.setWordWrap(True);self.backup_status.setStyleSheet('font-size:13px;');nl.addWidget(self.backup_status);l.addWidget(note)
-        backup_info=label('Otomatik yedek günde bir kez alınır ve son 30 gün saklanır. Sonraki çalışmaların için Şimdi Yedekle\'yi kullan.','rowhint');backup_info.setWordWrap(True);l.addWidget(backup_info)
-        self.backup_dir=QLineEdit(str(self.backups.directory));self.backup_dir.setToolTip(str(self.backups.directory));l.addWidget(label('Yedek klasörü','muted'));dirrow=QHBoxLayout();dirrow.setSpacing(8);dirrow.addWidget(self.backup_dir,1);dirrow.addWidget(button('Klasör Seç',self.select_backup_directory));l.addLayout(dirrow)
-        row=QHBoxLayout();row.setSpacing(8);row.addWidget(button('Şimdi Yedekle',self.manual_backup));row.addWidget(button('Yedekten Geri Yükle',self.restore_backup));row.addWidget(button('CSV Dışa Aktar',self.export_csv));row.addStretch();l.addLayout(row);right.addWidget(f)
-        f,l=panel();l.setContentsMargins(20,16,20,16);about=QHBoxLayout();about.setSpacing(14);logo=label();logo.setPixmap(QIcon(str(asset_path('icon.svg'))).pixmap(44,44));about.addWidget(logo,0,Qt.AlignmentFlag.AlignTop)
-        texts=QVBoxLayout();texts.setSpacing(3);texts.addWidget(label(f'Challenge 30 · {__version__}','subtitle'));data_label=label(f'Veriler yalnızca bu bilgisayarda saklanır; internet gerekmez.\n{self.repo.path}','rowhint');data_label.setWordWrap(True);texts.addWidget(data_label)
-        exit_label=label('Kırmızı düğme pencereyi kapatır; uygulama menü çubuğunda çalışmaya devam eder. Tamamen kapatmak için menü çubuğundaki simgeden Tamamen Kapat\'ı seç.' if IS_MAC else 'X düğmesi uygulamayı sistem tepsisine küçültür. Tamamen kapatmak için tepsi simgesine sağ tıkla.','rowhint');exit_label.setWordWrap(True);texts.addWidget(exit_label);about.addLayout(texts,1);l.addLayout(about);right.addWidget(f)
-        f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(8);l.addWidget(label('Sıfırdan başla','subtitle'))
-        reset_note=label('Bütün hedefleri, çalışma kayıtlarını ve günleri siler; uygulama boş açılır. Silmeden önce eski verilerin bir yedeği yedek klasörüne kaydedilir.','rowhint');reset_note.setWordWrap(True);l.addWidget(reset_note)
-        reset_row=QHBoxLayout();erase=button('Her Şeyi Sıfırla',self.reset_everything);erase.setObjectName('danger');reset_row.addWidget(erase);reset_row.addStretch();l.addLayout(reset_row);right.addWidget(f)
+        self.backup_status=label('','soft'); self.backup_status.setWordWrap(True);self.backup_status.setStyleSheet('font-size:13px;');nl.addWidget(self.backup_status)
+        backup_now=with_icon(button('Şimdi yedekle',self.manual_backup),'refresh','#5FE0C2',16);backup_now.setObjectName('outline')
+        holder=QWidget();hl=QVBoxLayout(holder);hl.setContentsMargins(0,0,0,0);hl.setSpacing(0);hl.addWidget(backup_now)
+        self.setting_row(l,'Otomatik yedekleme','Otomatik yedek günde bir kez alınır ve son 30 gün saklanır. Sonraki çalışmaların için Şimdi yedekle\'yi kullan.',holder)
+        l.addWidget(note);l.addSpacing(8)
+        self.backup_dir=QLineEdit(str(self.backups.directory));self.backup_dir.setToolTip(str(self.backups.directory))
+        dirrow=QHBoxLayout();dirrow.setSpacing(8);dirrow.addWidget(label('Yedek klasörü','rowhint'));dirrow.addWidget(self.backup_dir,1);l.addLayout(dirrow);l.addSpacing(10);l.addWidget(line())
+        links=QHBoxLayout();links.setSpacing(0);links.setContentsMargins(0,6,0,2)
+        for index,(title,name,callback) in enumerate((('Klasör seç','folder',self.select_backup_directory),('Yedekten geri yükle','history',self.restore_backup),('CSV dışa aktar','download',self.export_csv))):
+            if index:links.addWidget(line(True,26))
+            item=with_icon(button(title,callback),name,'#EEF2F6',18);item.setObjectName('ghost');item.setStyleSheet('QPushButton#ghost {color:#EEF2F6;font-size:14px;}');links.addWidget(item,1)
+        l.addLayout(links)
+        # Uygulama
+        f,l=self.settings_card(right,'Uygulama','sliders','#F2C063')
+        self.build_update_panel(l)
+        history=with_icon(button('Aç',lambda checked=False:self.show_page(3)),'chevron-right','#EEF2F6',18);history.setObjectName('ghost');history.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.setting_row(l,'Geçmiş oturumlar','Kaydedilen bütün çalışma oturumlarını gör, düzelt, sil ya da elle kayıt ekle.',history)
+        version=label(__version__,'setname')
+        self.setting_row(l,'Sürüm',f'Challenge 30 · veriler bu bilgisayarda saklanır: {self.repo.path}',version)
+        exit_label=label('Kırmızı düğme pencereyi kapatır; uygulama menü çubuğunda çalışmaya devam eder. Tamamen kapatmak için menü çubuğundaki simgeden Tamamen Kapat\'ı seç.' if IS_MAC else 'X düğmesi uygulamayı sistem tepsisine küçültür. Tamamen kapatmak için tepsi simgesine sağ tıkla.','rowhint')
+        exit_label.setWordWrap(True);l.addSpacing(4);l.addWidget(exit_label);l.addSpacing(6)
+        # Verileri sıfırla
+        f,l=panel();l.setContentsMargins(22,16,22,16);row=QHBoxLayout();row.setSpacing(14);row.addWidget(icon_box('shield','#FF8FA3',46,24))
+        texts=QVBoxLayout();texts.setSpacing(2);t=label('Verileri sıfırla','cardhead');t.setStyleSheet('font-size:21px;font-weight:800;');texts.addWidget(t)
+        reset_note=label('Bütün hedefleri, çalışma kayıtlarını ve günleri siler; uygulama boş açılır. Silmeden önce eski verilerin bir yedeği yedek klasörüne kaydedilir.','rowhint');reset_note.setWordWrap(True);texts.addWidget(reset_note)
+        row.addLayout(texts,1);erase=with_icon(button('Sıfırla',self.reset_everything),'trash','#FF9FB0',17);erase.setObjectName('dangerline');erase.setMinimumHeight(42);row.addWidget(erase,0,Qt.AlignmentFlag.AlignVCenter)
+        l.addLayout(row);right.addWidget(f)
         left.addStretch();right.addStretch();columns.addLayout(left,1);columns.addLayout(right,1);outer.addLayout(columns);outer.addStretch()
         # Ayarlar ayrı bir düğme olmadan, değiştirildikten kısa süre sonra kendiliğinden kaydedilir.
         for toggle in (self.autostart,self.mini_cb,self.target_notify,self.end_notify,self.break_notify):toggle.toggled.connect(self.settings_edited)
@@ -1044,34 +1299,85 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self._break_enabled=bool(self.repo.get_setting('break_reminders',True))
         self._break_work=self.stored_minutes('break_work_minutes',50,5,240);self._break_rest=self.stored_minutes('break_rest_minutes',10,1,120)
     def build_accounts(self):
-        """Hesap: takvime göre hafta, ay ve yıl; ayrıca 30 günlük dönem. Önce durum, sonra ayrıntı, en altta arşiv."""
-        _,outer=self.page(); self.heading(outer,'Hesap','Kartlardaki günlük hedefe göre ne gerekiyordu, ne yaptın, ne kadar geride ya da öndesin.')
-        row=QHBoxLayout();row.setSpacing(8);self.account_group=QButtonGroup(self);self.account_buttons={}
-        for key,title in (('week','Bu hafta'),('month','Bu ay'),('period','Bu dönem (30 gün)'),('year','Bu yıl')):
-            b=button(title);b.setObjectName('seg');b.setCheckable(True);b.setChecked(key==self._account_window);b.clicked.connect(lambda checked=False,k=key:self.set_account_window(k))
-            self.account_group.addButton(b,len(self.account_buttons));self.account_buttons[key]=b;row.addWidget(b)
-        self.account_range=label('','muted');row.addSpacing(8);row.addWidget(self.account_range);row.addStretch();outer.addLayout(row)
+        """Hesap: takvime göre hafta, ay ve yıl; ayrıca 30 günlük dönem. Önce durum, sonra ayrıntı, en altta geçmiş."""
+        _,outer=self.page();outer.setSpacing(16);outer.setContentsMargins(24,18,24,24)
+        self.heading(outer,'Hesap','Ne kadar çalıştın, planına ne kadar yakınsın?','hesap',True)
+        row=QHBoxLayout();row.setSpacing(14)
+        tabs,self.account_buttons=seg_bar([('week','Bu hafta'),('month','Bu ay'),('period','30 gün'),('year','Bu yıl')],self._account_window,self.set_account_window)
+        self.account_group=tabs.group
+        for key,b in self.account_buttons.items():b.setToolTip({'week':'Pazartesiden pazara','month':'Ayın 1’inden sonuna','period':'Bu dönem (30 gün): hedefi başlattığın günden itibaren','year':'1 Ocak’tan yıl sonuna'}[key])
+        row.addWidget(tabs);row.addStretch()
+        chip_frame=QFrame();chip_frame.setObjectName('segbar');chip_frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
+        cl=QHBoxLayout(chip_frame);cl.setContentsMargins(14,8,16,8);cl.setSpacing(10);cl.addWidget(icon_label('calendar','#C3CCD8',20))
+        self.account_range=label('','setname');cl.addWidget(self.account_range);row.addWidget(chip_frame)
+        csv=with_icon(button('CSV indir',self.export_csv),'download','#5FE0C2',18);csv.setObjectName('outline');csv.setMinimumHeight(42);csv.setToolTip('Bütün oturumları ve elle eklenenleri CSV dosyasına aktarır.');row.addWidget(csv)
+        outer.addLayout(row)
         self.account_note=label('','rowhint');self.account_note.setWordWrap(True);outer.addWidget(self.account_note)
-        tiles=QHBoxLayout();tiles.setSpacing(14);self.account_metrics=[];self.account_hints=[]
-        for title in ['Durum','Yapılan','Bugüne kadar gereken','Bu gidişle sonunda']:
-            fr,l=panel();l.setContentsMargins(18,14,18,14);l.setSpacing(3);l.addWidget(label(title,'muted'));value=label('—','metric');l.addWidget(value);hint=label('','rowhint');l.addWidget(hint)
-            tiles.addWidget(fr,1);self.account_metrics.append(value);self.account_hints.append(hint)
-        outer.addLayout(tiles)
-        f,l=panel();l.setContentsMargins(20,16,20,10);l.setSpacing(0);head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Hedef hedef','subtitle'))
-        legend=label('Halka: bugüne kadar gerekenin yüzde kaçı yapıldı · ayrıntı için kartın üzerine gel','muted');head.addWidget(legend);head.addStretch();l.addLayout(head);l.addSpacing(12)
+        # Özet kutuları: çalışılan, bugüne kadar gereken, durum (geride / önde), bugün kalan, bu gidişle sonunda.
+        tiles,tl=panel();tl.setContentsMargins(8,14,8,14);strip=QGridLayout();strip.setHorizontalSpacing(0);strip.setVerticalSpacing(18);tl.addLayout(strip)
+        self._tile_strip=strip;self._tile_cells=[];self._tile_wide=None
+        self.account_metrics=[None]*4;self.account_hints=[None]*4
+        layout_order=[(1,'Çalışılan süre','stopwatch','#5FE0C2'),(2,'Bugüne kadar gereken','target-arrow','#EEF2F6'),(0,'Durum','hourglass','#F2C063'),('today','Bugün kalan','calendar','#EEF2F6'),(3,'Bu gidişle sonunda','chart','#78A9FF')]
+        for position,(slot,title,name,tint) in enumerate(layout_order):
+            divider=line(True,56) if position else None
+            holder=QWidget();cell=QHBoxLayout(holder);cell.setContentsMargins(18,0,14,0);cell.setSpacing(14);cell.addWidget(icon_label(name,tint,32),0,Qt.AlignmentFlag.AlignVCenter)
+            self._tile_cells.append((divider,holder))
+            texts=QVBoxLayout();texts.setSpacing(1);texts.addWidget(label(title,'tilelabel'));value=label('—','tilevalue');texts.addWidget(value);hint=label('','rowhint');hint.setWordWrap(True);hint.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);texts.addWidget(hint)
+            cell.addLayout(texts,1)
+            if slot=='today':self.account_today,self.account_today_hint=value,hint
+            else:self.account_metrics[slot]=value;self.account_hints[slot]=hint
+        self.account_metrics[1].setStyleSheet('color:#5FE0C2;')
+        self.place_tiles(True);outer.addWidget(tiles)
+        head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Hedeflere göre ilerleme','sectiontitle'))
+        legend=label('Halka: seçili hesaba göre yüzde kaç yapıldı · ayrıntı için kartın üzerine gel','muted');legend.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred);head.addWidget(legend,1)
+        mode,self.account_ring_buttons=seg_bar([('due','Bugüne kadar'),('target','Ay hedefi')],'due',self.set_account_ring)
+        self._account_ring='due';head.addWidget(mode);outer.addLayout(head)
         # Genel Bakış'taki gibi halkalı kartlar; sayılar dakikasına kadar tam.
-        self.account_layout=QGridLayout();self.account_layout.setSpacing(14);l.addLayout(self.account_layout);l.addSpacing(6);outer.addWidget(f)
+        self.account_layout=QGridLayout();self.account_layout.setSpacing(18);outer.addLayout(self.account_layout)
         self.build_habit_accounts(outer)
-        f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Geçen hafta','subtitle'));self.last_week_caption=label('','muted');head.addWidget(self.last_week_caption);head.addStretch();l.addLayout(head)
+        f,l=panel();l.setContentsMargins(22,16,22,14);l.setSpacing(8);head=QHBoxLayout();head.setSpacing(12);head.addWidget(label('Geçen hafta','cardhead'));self.last_week_caption=label('','muted');head.addWidget(self.last_week_caption);head.addStretch();l.addLayout(head)
         self.last_week_layout=QVBoxLayout();self.last_week_layout.setSpacing(8);l.addLayout(self.last_week_layout);outer.addWidget(f)
-        f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);l.addWidget(label('Geçmiş aylar','subtitle'))
+        # Geçmiş: oturumlar (ayrı sayfa), biten aylar ve biten 30 günler (aşağıda açılır).
+        bar,bl=panel();bl.setContentsMargins(20,10,20,10);hist=QHBoxLayout();hist.setSpacing(18)
+        hist.addWidget(icon_label('history','#EEF2F6',24));hist.addWidget(label('Geçmiş','cardhead'));hist.addWidget(line(True,30))
+        self.history_links={}
+        for key,title in (('sessions','Oturumlar'),('months','Geçmiş aylar'),('periods','30 günlük dönemler')):
+            link=button(title,lambda checked=False,k=key:self.open_account_history(k));link.setObjectName('textlink');link.setLayoutDirection(Qt.LayoutDirection.RightToLeft);with_icon(link,'arrow-right','#5FE0C2',16)
+            link.setCheckable(key!='sessions');self.history_links[key]=link;hist.addWidget(link);hist.addSpacing(24)
+        hist.addStretch();bl.addLayout(hist);outer.addWidget(bar)
+        self.month_panel,l=panel();l.setContentsMargins(22,16,22,14);l.setSpacing(8);l.addWidget(label('Geçmiş aylar','cardhead'))
         note=label('Biten ayların tam kaydı. Aylık hesap her ayın 1’inde yenilenir; eski bir kaydı düzeltirsen satır da düzelir.','rowhint');note.setWordWrap(True);l.addWidget(note)
         self.month_table=QTableWidget(0,6);self.month_table.setHorizontalHeaderLabels(['Ay','Gereken','Yapılan','Fark','Tam Gün','Hedefler']);self.setup_table(self.month_table)
-        self.month_table.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents);self.month_table.horizontalHeader().setSectionResizeMode(5,QHeaderView.ResizeMode.Stretch);l.addWidget(self.month_table);outer.addWidget(f)
-        f,l=panel();l.setContentsMargins(20,16,20,14);l.setSpacing(8);l.addWidget(label('Geçmiş 30 günler','subtitle'))
+        self.month_table.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents);self.month_table.horizontalHeader().setSectionResizeMode(5,QHeaderView.ResizeMode.Stretch);l.addWidget(self.month_table);outer.addWidget(self.month_panel)
+        self.period_panel,l=panel();l.setContentsMargins(22,16,22,14);l.setSpacing(8);l.addWidget(label('Geçmiş 30 günler','cardhead'))
         note=label('Yeni bir 30 gün başlattığında biten dönem burada bir satır olur. Birikim yeni döneme taşınır, kapanmamış açık taşınmaz.','rowhint');note.setWordWrap(True);l.addWidget(note)
-        self.period_table=QTableWidget(0,5);self.period_table.setHorizontalHeaderLabels(['Hedef','Dönem','Gereken','Yapılan','Tam Gün']);self.setup_table(self.period_table);l.addWidget(self.period_table);outer.addWidget(f)
+        self.period_table=QTableWidget(0,5);self.period_table.setHorizontalHeaderLabels(['Hedef','Dönem','Gereken','Yapılan','Tam Gün']);self.setup_table(self.period_table);l.addWidget(self.period_table);outer.addWidget(self.period_panel)
+        self.month_panel.hide();self.period_panel.hide()
         outer.addStretch()
+    def place_tiles(self,wide):
+        """Hesap'ın özet kutuları: geniş pencerede tek satır (aralarında çizgi), darda üç sütun."""
+        if wide==self._tile_wide:return
+        self._tile_wide=wide;strip=self._tile_strip
+        for divider,holder in self._tile_cells:
+            for item in (divider,holder):
+                if item is not None:strip.removeWidget(item)
+        for column in range(10):strip.setColumnStretch(column,0)
+        for index,(divider,holder) in enumerate(self._tile_cells):
+            if wide:
+                if divider is not None:strip.addWidget(divider,0,index*2-1,Qt.AlignmentFlag.AlignVCenter);divider.show()
+                strip.addWidget(holder,0,index*2);strip.setColumnStretch(index*2,1)
+            else:
+                if divider is not None:divider.hide()
+                strip.addWidget(holder,index//3,index%3);strip.setColumnStretch(index%3,1)
+    def open_account_history(self,key):
+        """Geçmiş çubuğu: oturumlar ayrı sayfada; aylar ve 30 günler bu sayfanın altında açılıp kapanır."""
+        if key=='sessions':self.show_page(3);return
+        panel_={'months':self.month_panel,'periods':self.period_panel}[key]
+        show=panel_.isHidden();panel_.setVisible(show);self.history_links[key].setChecked(show);self.fit_pages()
+        if show:
+            scroll=self.stack.widget(5);QTimer.singleShot(0,lambda:scroll.ensureWidgetVisible(panel_,0,40))
+    def set_account_ring(self,mode):
+        self._account_ring=mode;self.refresh_accounts();self.fit_pages()
     def set_account_window(self,key):
         self._account_window=key;self.refresh_accounts();self.fit_pages()
     @staticmethod
@@ -1096,12 +1402,22 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         data=self._accounts or {'goals':[],'totals':{},'last_week':None,'months':[],'periods':[],'today':self.workday.logical_day(datetime.now())}
         key=self._account_window;today=data['today'];totals=data['totals'].get(key)
         for name,b in self.account_buttons.items():b.setChecked(name==key)
+        self.account_ring_buttons['target'].setText({'week':'Hafta hedefi','month':'Ay hedefi','period':'Dönem hedefi','year':'Yıl hedefi'}[key])
+        for name,b in self.account_ring_buttons.items():b.setChecked(name==self._account_ring)
+        pending=[g for g in self._goal_cards.values() if not g['rest'] and g['unit']=='seconds' and not g.get('done')]
+        left_today=sum(max(0.0,g['target']-g.get('actual',0.0)) for g in pending)
+        self.account_today.setText(hours_text(left_today) if self._goal_cards else '—')
+        self.account_today_hint.setText(f"{len(pending)} hedef bitmedi" if pending else ('bugünün hedefleri tamam' if self._goal_cards else ''))
         spans=[g['windows'][key] for g in data['goals'] if g['windows'][key]['target']>0]
         self.account_note.setText({'week':'Pazartesiden pazara bu hafta. Yarıda bırakıp yeniden başlattığın dönemin günleri sayılmaz.','month':'Ayın 1’inden sonuna bu ay. Yarıda bırakıp yeniden başlattığın dönemin günleri sayılmaz.','period':'Hedefi başlattığın günden itibaren 30 gün. Dağ, telafi ve kartlardaki “geride / birikim” etiketi bu hesaba bağlıdır.','year':'1 Ocak’tan bugüne tam kayıt: yarıda bıraktığın dönemlerin günleri de dahil.'}[key])
         projected=[g['windows'][key]['projected_from'] for g in data['goals'] if g['windows'][key].get('projected_from')]
         if projected:
             first=min(projected);self.account_note.setText(self.account_note.text()+f" Dönemin son günü {(first-timedelta(days=1)).day} {MONTHS[(first-timedelta(days=1)).month-1]}; sonrası şimdiki plan aynen sürerse diye sayılır.")
-        self.account_range.setText(f"{min(w['start'] for w in spans):%d.%m.%Y} – {max(w['end'] for w in spans):%d.%m.%Y}" if spans else '')
+        if spans:
+            first,last=min(w['start'] for w in spans),max(w['end'] for w in spans)
+            self.account_range.setText(f"{first.day} – {last.day} {MONTHS[last.month-1]} {last.year}" if (first.year,first.month)==(last.year,last.month) else f"{first.day} {MONTHS[first.month-1]} {first.year} – {last.day} {MONTHS[last.month-1]} {last.year}")
+            self.account_range.setToolTip(f"{first:%d.%m.%Y} – {last:%d.%m.%Y}")
+        else:self.account_range.setText('Hedef yok')
         if totals and totals['goals']:
             text,tone=self.difference_text(totals['difference'],'seconds')
             self.account_metrics[0].setText(text);self.account_metrics[0].setStyleSheet(f'color:{tone};')
@@ -1120,29 +1436,36 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         columns=max(2,min(4,len(data['goals'])))
         for index,goal in enumerate(data['goals']):
             w=goal['windows'][key];unit=goal['unit']
-            card=GlowCard(goal['color']);card.setObjectName('glass');card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True)
-            box=QVBoxLayout(card);box.setContentsMargins(16,16,16,14);box.setSpacing(7)
-            ring=Ring(112)
-            if w['due']>0:
-                fraction=w['done']/w['due'];ring.set_state(fraction,whole_percent(min(100,fraction*100),w['done']>=w['due']-1e-9),'YAPILDI',color=goal['color'])
+            card=GlowCard(goal['color']);card.setObjectName('glass');card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground,True);card.glow_y=96
+            box=QVBoxLayout(card);box.setContentsMargins(20,16,16,16);box.setSpacing(6)
+            challenge=self.repo.get_challenge(goal['challenge_id']) or {'name':goal['name']}
+            top=QHBoxLayout();top.addWidget(icon_label(goal_icon(challenge),goal['color'],28),0,Qt.AlignmentFlag.AlignTop);top.addStretch()
+            more=icon_button('more','Hedef işlemleri',None,34,'#C3CCD8');more.clicked.connect(lambda checked=False,c=challenge,b=more:self.card_menu(c,b) if c.get('id') else None);top.addWidget(more,0,Qt.AlignmentFlag.AlignTop)
+            box.addLayout(top);box.addSpacing(-30)
+            ring=Ring(140)
+            base=w['target'] if self._account_ring=='target' else w['due']
+            if base>0:
+                fraction=w['done']/base;ring.set_state(fraction,whole_percent(min(100,fraction*100),w['done']>=base-1e-9),'YAPILDI',color=goal['color'])
             elif w['target']>0:ring.set_state(0,'%0','BAŞLAMADI',color=goal['color'])
             else:ring.set_state(0,'—','',color=goal['color'])
             box.addWidget(ring,0,Qt.AlignmentFlag.AlignHCenter)
-            name=label(goal['name'],'goalname');name.setAlignment(Qt.AlignmentFlag.AlignHCenter);name.setWordWrap(True);box.addWidget(name)
+            name=label(goal['name'],'goaltitle');name.setAlignment(Qt.AlignmentFlag.AlignHCenter);name.setWordWrap(True);box.addWidget(name);box.addSpacing(4)
             # Üç ayrı, adıyla yazılmış satır: yapılan · bugüne kadar gereken · aralığın sonuna kadar gereken.
             plan_end=w.get('plan_end')
             if key!='period' and plan_end and plan_end<w['end']:
                 end_name=f"{plan_end.day} {month_to(plan_end.month)} kadar"
             else:
                 end_name={'week':'Hafta sonuna kadar','month':'Ay sonuna kadar','period':'Dönem sonuna kadar','year':'Yıl sonuna kadar'}[key]
-            figures=QGridLayout();figures.setHorizontalSpacing(10);figures.setVerticalSpacing(3)
-            for row,(title,value) in enumerate((('Yapılan',w['done']),('Bugüne kadar gereken',w['due']),(end_name,w['target']))):
-                name_cell=label(title,'rowhint');value_cell=label(quantity(value,unit),'soft' if row else 'rowtitle')
+            figures=QGridLayout();figures.setHorizontalSpacing(10);figures.setVerticalSpacing(0)
+            for row,(title,value) in enumerate((('Çalışılan',w['done']),('Bugüne kadar gereken',w['due']),(end_name,w['target']))):
+                name_cell=label(title,'setname');name_cell.setStyleSheet('color:#C3CCD8;font-weight:600;');value_cell=label(quantity(value,unit),'setname')
                 # Dar kartta ad alt satıra kırılır; kart genişleyip sayfayı yana kaydırmaz.
                 name_cell.setWordWrap(True);name_cell.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
                 value_cell.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter)
-                figures.addWidget(name_cell,row,0);figures.addWidget(value_cell,row,1)
-            figures.setColumnStretch(0,1);box.addLayout(figures)
+                for cell in (name_cell,value_cell):cell.setContentsMargins(0,6,0,6)
+                figures.addWidget(name_cell,row*2,0);figures.addWidget(value_cell,row*2,1)
+                figures.addWidget(line(),row*2+1,0,1,2)
+            figures.setColumnStretch(0,1);box.addLayout(figures);box.addSpacing(4)
             text,tone=self.difference_text(w['difference'],unit) if w['target']>0 or w['done']>0 else ('Hedef yok',ON_TRACK)
             status=label(text,'pill');status.setAlignment(Qt.AlignmentFlag.AlignCenter);status.setFixedHeight(28)
             status.setStyleSheet(f"QLabel {{background:{TINTS[tone]};color:{'#C3CCD8' if tone==ON_TRACK else tone};border-radius:14px;padding:0 14px;font-size:13px;font-weight:800;}}")
@@ -1181,11 +1504,11 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             best=f" · en iyi gün {WEEKDAYS[last['best_day'].weekday()]} ({hours_text(last['best_seconds'])})" if last['best_day'] else ''
             summary=label(f"Toplam {hours_text(last['total_seconds'])} · {last['full_days']} / {last['goal_days']} tam gün{best}",'soft');summary.setWordWrap(True);self.last_week_layout.addWidget(summary)
             for goal in last['goals']:
-                line=QHBoxLayout();line.setSpacing(10);dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f"background:{goal['color']};border-radius:5px;");line.addWidget(dot)
-                name=label(goal['name'],'rowtitle');name.setMinimumWidth(150);line.addWidget(name)
-                line.addWidget(Bar(goal['done']/goal['target'] if goal['target']>0 else 1,goal['color'],6),1)
-                value=label(f"{quantity(goal['done'],goal['unit'])} / {quantity(goal['target'],goal['unit'])}",'rowhint');value.setMinimumWidth(170);value.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter);line.addWidget(value)
-                self.last_week_layout.addLayout(line)
+                entry=QHBoxLayout();entry.setSpacing(10);dot=label('');dot.setFixedSize(10,10);dot.setStyleSheet(f"background:{goal['color']};border-radius:5px;");entry.addWidget(dot)
+                name=label(goal['name'],'rowtitle');name.setMinimumWidth(150);entry.addWidget(name)
+                entry.addWidget(Bar(goal['done']/goal['target'] if goal['target']>0 else 1,goal['color'],6),1)
+                value=label(f"{quantity(goal['done'],goal['unit'])} / {quantity(goal['target'],goal['unit'])}",'rowhint');value.setMinimumWidth(170);value.setAlignment(Qt.AlignmentFlag.AlignRight|Qt.AlignmentFlag.AlignVCenter);entry.addWidget(value)
+                self.last_week_layout.addLayout(entry)
         months=data['months'];self.month_table.setRowCount(max(1,len(months)))
         if not months:self.set_cells(self.month_table,0,['Henüz biten ay yok','—','—','—','—',f'{MONTHS[today.month-1]} bitince burada bir satır olur.'])
         for i,month in enumerate(months):
@@ -1395,6 +1718,9 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             try:self.timer.start(self.timer_combo.currentData(),self.timer_note.text().strip());self.refresh()
             except Exception as exc:info(self,'Geçiş Yapılamadı',str(exc))
         elif hasattr(self,'tray'):self.update_timer()
+    def show_menu(self,menu,anchor):
+        """… menülerini düğmenin altında açar (testler bunu yakalayıp menüdeki işi seçer)."""
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
     def manual_current(self):
         ident=self.timer_combo.currentData(); c=self.repo.get_challenge(ident) if ident else next(iter(self.repo.list_challenges()),None)
         if c:self.open_day(c,self.workday.logical_day(datetime.now()))
@@ -1460,6 +1786,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         except Exception:
             LOGGER.exception('Ekran yenilenemedi')
     def notify(self,title,message):
+        self.remember_notice(title,message)
         if QSystemTrayIcon.isSystemTrayAvailable():self.tray.showMessage(title,message,QSystemTrayIcon.MessageIcon.Information,7000)
     def check_notifications(self):
         day=self.workday.logical_day(datetime.now()); result=self.stats.day(day)
@@ -1517,7 +1844,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         if index>=0:self.timer_combo.setCurrentIndex(index)
         elif selected is not None and self.timer.state!='idle':
             self.timer_combo.setCurrentIndex(-1);self.timer_combo.setPlaceholderText('Yeni bir süre hedefi seçin')
-        self.timer_combo.blockSignals(False);streaks=self.stats.streaks(as_of=today);self.load_accounts(today);self.refresh_dashboard_metrics(streaks);self.refresh_cards(streaks);self.refresh_challenges(); self.refresh_recent(); self.refresh_goals(); self.pick_next(); self.refresh_climb(); self.refresh_badges(streaks); self.update_timer()
+        self.timer_combo.blockSignals(False);streaks=self.stats.streaks(as_of=today);self.load_accounts(today);self.refresh_dashboard_metrics(streaks);self.refresh_cards(streaks);self.refresh_goals_banner(today);self.refresh_challenges(); self.refresh_recent(); self.refresh_goals(); self.pick_next(); self.refresh_climb(); self.refresh_badges(streaks); self.update_timer()
         if self.stack.currentIndex()==2:self.refresh_stats()
         if self.stack.currentIndex()==3:self.refresh_history()
         if self.stack.currentIndex()==5:self.refresh_accounts()
@@ -1543,7 +1870,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         greeting=self.greeting(datetime.now().hour)
         self.today_label.setText(f"{today.day} {MONTHS[today.month-1]} {today.year} · {WEEKDAYS[today.weekday()]} · {greeting}")
         self.motto.setText('“'+MOTTOS[today.toordinal()%len(MOTTOS)]+'”')
-        self.side_day.setText(today.strftime('%d.%m.%Y'));self.streak_label.setText(f"{s['current']} günlük seri");self.week_caption.setText(f"{s['current']} gündür üst üste bütün hedefler tamam." if s['current'] else 'Bugün bütün hedefleri bitirirsen seri başlar.')
+        self.side_day.setText(today.strftime('%d.%m.%Y'));self.paint_dated_eyebrows(today);self.streak_label.setText(f"{s['current']} günlük seri");self.week_caption.setText(f"{s['current']} gündür üst üste bütün hedefler tamam." if s['current'] else 'Bugün bütün hedefleri bitirirsen seri başlar.')
         active=[detail for detail in d['details'] if not detail.get('inactive') and not detail.get('future')]
         self.eligible_label.setText(f"{d['completed']} / {d['eligible']} günlük hedef tamamlandı" if d['eligible'] else ('Bugün dinlenme zamanı' if active and all(detail['rest'] for detail in active) else 'Bugün aktif hedef yok'))
         for v,text in zip(self.metrics,[shown_percent(d['completion']),duration(d['actual_seconds']),duration(d['extra_seconds']),f"{s['longest']} gün"]):v.setText(text)
@@ -1579,11 +1906,27 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
                 # Henüz kaydedilmemiş saniyeleri de göster: sayaç ve kart her saniye ilerler.
                 actual+=self.timer.unsaved_seconds;live=self._card_live.get(ident);self.paint_goal(ident,actual)
                 if live and live[3]=='seconds':
-                    live[0].setText(amount(actual,'seconds')+' / '+amount(live[2],'seconds'));live[1].setValue(int(completion_percent(actual,live[2])))
+                    live[0].setText(amount(actual,'seconds')+' / '+amount(live[2],'seconds'));live[1].setValue(int(completion_percent(actual,live[2])));self.paint_card_left(ident,actual)
             remaining=0 if is_complete(completion_percent(actual,goal['target'])) else max(0,goal['target']-actual)
             self.remaining.setText('Dinlenme günü · Çalışma isteğe bağlı' if goal['rest'] else ('Günlük hedef tamamlandı · +'+amount(actual-goal['target'],'seconds')+' ekstra' if remaining==0 else 'Günlük hedefe kalan · '+amount(remaining,'seconds')))
         else:self.remaining.setText('Bu gün aktif hedef dönemi dışında. Çalışma süren kaydedilir.')
-        self.update_today();self.update_mini()
+        self.paint_timer_icons();self.update_today();self.update_mini()
+    def paint_timer_icons(self):
+        """Zamanlayıcı çubuğundaki ikonlar: seçili hedefin ikonu, durum işareti, düğmedeki oynat/duraklat."""
+        ident=self.timer_combo.currentData();card=self._goal_cards.get(ident) if ident is not None else None
+        challenge=None if card else (self.repo.get_challenge(ident) if ident else None)
+        name=card['icon'] if card else (goal_icon(challenge) if challenge else 'target')
+        color=card['color'] if card else (challenge['color'] if challenge else '#5FE0C2')
+        state=self.timer.state if not self._timer_fault else 'fault'
+        key=(name,color,state)
+        if getattr(self,'_timer_icon_key',None)==key:return
+        self._timer_icon_key=key
+        self.timer_icon.setPixmap(icon_pixmap(name,color,30,2.0))
+        marks={'running':('play','#5FE0C2'),'paused':('pause','#F2C063'),'fault':('info','#FF9FB0')}
+        if state in marks:self.timer_state_icon.setPixmap(icon_pixmap(marks[state][0],marks[state][1],26,2.0))
+        else:self.timer_state_icon.clear()
+        glyph='pause' if state=='running' else ('refresh' if state=='fault' else 'play')
+        with_icon(self.start_button,glyph,'#06231D',18)
     def refresh_recent(self):
         rows=self.repo.recent_sessions(3); self.recent.setRowCount(max(1,len(rows))); names={c['id']:c['name'] for c in self.repo.list_challenges(True)}
         if not rows:self.set_cells(self.recent,0,['Henüz çalışma kaydı yok','—','—','İlk odak oturumunu başlat.'])

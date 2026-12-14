@@ -233,7 +233,9 @@ def test_early_restart_card_uses_actual_end_without_new_period_cells(desktop,mon
     cells=[b for b in card.findChildren(QPushButton) if b.accessibleName().startswith(c['name']+' ')]
     assert len(cells)==10
     assert max(datetime.strptime(b.toolTip().split(' · ')[0],'%d.%m.%Y').date() for b in cells)==start+timedelta(days=9)
-    assert any('/ 10' in l.text() and (start+timedelta(days=9)).strftime('%d.%m.%Y') in l.text() for l in card.findChildren(QLabel))
+    end=start+timedelta(days=9);months=['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara']
+    texts=[l.text() for l in card.findChildren(QLabel)]
+    assert any('/ 10' in text for text in texts) and f"{end.day} {months[end.month-1]} {end.year}" in texts   # dönemin gerçek sonu
 
 
 def test_decimal_completion_and_real_shortfall_have_distinct_ui_states(desktop,monkeypatch):

@@ -10,31 +10,32 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QLinearGradient
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-from .theme import step_place
+from .theme import step_place, steps_text
 ACCENT = '#5FE0C2'
 ROSE = '#FF9FB0'
 INK = '#070B12'
 
-# The ridge line of assets/mountains-v2.png (1672 x 941), traced from the far
-# left peaks to the summit. The 30-step trail is drawn exactly on this skyline.
-SCENE_WIDTH, SCENE_HEIGHT = 1672.0, 941.0
-SKYLINE_BOTTOM = 449.0
-ROUTE = [(150, 437), (181, 420), (198, 430), (213, 424), (235, 437), (250, 433), (272, 426), (285, 432),
-         (295, 428), (315, 440), (335, 446), (360, 449), (385, 447), (410, 440), (432, 432), (450, 425),
-         (470, 436), (487, 431), (503, 439), (520, 434), (535, 427), (570, 437), (600, 432), (622, 418),
-         (632, 422), (650, 410), (670, 404), (706, 386), (720, 392), (740, 401), (760, 407), (772, 397),
-         (785, 406), (800, 400), (809, 392), (825, 402), (840, 405), (860, 411), (877, 402), (892, 393),
-         (905, 398), (917, 404), (935, 394), (955, 386), (970, 380), (985, 362), (1000, 350), (1020, 342),
-         (1040, 331), (1060, 312), (1072, 305), (1087, 312), (1100, 320), (1122, 307), (1140, 315),
-         (1160, 319), (1180, 311), (1192, 300), (1210, 280), (1219, 271), (1235, 280), (1260, 282),
-         (1265, 277), (1280, 262), (1300, 250), (1315, 232), (1331, 223)]
+# Sayfa banner'ları: her sayfanın kendi fotoğrafı. Genel Bakış'taki tırmanış patikası
+# assets/banner-genel.jpg (2576 x 360) üzerindeki sırttan zirveye çizilir.
+SCENES = {
+    'genel': ('banner-genel.jpg', 2576.0, 360.0),
+    'hedefler': ('banner-hedefler.jpg', 2576.0, 356.0),
+    'hesap': ('banner-hesap.jpg', 2576.0, 356.0),
+    'gorevler': ('banner-gorevler.jpg', 2576.0, 363.0),
+    'ayarlar': ('mountains-v2.png', 1672.0, 941.0),
+}
+SCENE_WIDTH, SCENE_HEIGHT = SCENES['genel'][1], SCENES['genel'][2]
+ROUTE = [(1150, 322), (1210, 313), (1265, 300), (1320, 291), (1370, 284),
+         (1420, 290), (1470, 300), (1520, 296), (1565, 281), (1610, 268), (1660, 257), (1715, 246), (1770, 232),
+         (1815, 214), (1855, 197), (1895, 172), (1935, 143), (1975, 112), (2010, 82), (2035, 60), (2046, 49)]
+SKYLINE_BOTTOM = max(y for _, y in ROUTE)
 _SEGMENTS = [math.dist(a, b) for a, b in zip(ROUTE, ROUTE[1:])]
 _TOTAL = sum(_SEGMENTS)
 _CUMULATIVE = [sum(_SEGMENTS[:i + 1]) for i in range(len(_SEGMENTS))]
 
 
 def trail_point(fraction):
-    """Point on the skyline at ``fraction`` (0 = start, 1 = summit) of its length."""
+    """Point on the ridge at ``fraction`` (0 = start, 1 = summit) of its length."""
     distance = max(0.0, min(1.0, float(fraction))) * _TOTAL
     for index, (start, end) in enumerate(zip(ROUTE, ROUTE[1:])):
         length = _SEGMENTS[index]
@@ -46,7 +47,7 @@ def trail_point(fraction):
 
 
 def trail_between(first, last):
-    """Skyline polyline between two fractions, including every ridge corner."""
+    """Ridge polyline between two fractions, including every corner."""
     first, last = max(0.0, min(1.0, float(first))), max(0.0, min(1.0, float(last)))
     if last < first:
         first, last = last, first
@@ -70,22 +71,24 @@ def _round_pen(color, width):
 
 
 CAMPS = (5, 10, 15, 20, 25)
-_SCENE = []
+_SCENE = {}
 
 
-def scene_pixmap():
-    """The mountain photograph, decoded once and shared by every banner."""
-    if not _SCENE:
-        _SCENE.append(QPixmap(str(Path(__file__).parents[1] / 'assets' / 'mountains-v2.png')))
-    return _SCENE[0]
+def scene_pixmap(name='genel'):
+    """A banner photograph, decoded once and shared by every banner that shows it."""
+    if name not in _SCENE:
+        _SCENE[name] = QPixmap(str(Path(__file__).parents[1] / 'assets' / SCENES[name][0]))
+    return _SCENE[name]
 
 
 class HeroBanner(QWidget):
-    """Mountain photograph; with ``trail`` it also shows the climber's position."""
+    """Sayfa başlığının fotoğrafı; ``trail`` ile tırmanıcının dağdaki yerini de gösterir."""
 
-    def __init__(self, parent=None, *, trail=False, radius=0):
+    def __init__(self, parent=None, *, trail=False, radius=0, scene=None):
         super().__init__(parent)
-        self.scene = scene_pixmap()
+        self.scene_name = 'genel' if trail else (scene or 'ayarlar')
+        self.scene = scene_pixmap(self.scene_name)
+        self.scene_size = SCENES[self.scene_name][1:]
         self._backdrop = None
         self._backdrop_key = None
         self._phase = 0.0
@@ -98,11 +101,11 @@ class HeroBanner(QWidget):
         self.total = 30
         self.fell_from = None
         self.accent = QColor(ACCENT)
-        self.base_height = 430
+        self.base_height = 300
 
     def height_for(self, width):
-        """Banner height that keeps the whole ridge, summit flag included, in view."""
-        return max(self.base_height, int(226.0 * max(float(width) / 1481.0, 0.5) + 134.0))
+        """Banner height: tall enough for the text block and the whole path, flag included."""
+        return max(self.base_height, int(float(width) * 0.20))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -136,21 +139,27 @@ class HeroBanner(QWidget):
         self.update()
 
     def mapping(self):
-        """Scale and offset that place the photograph (and its skyline) in the widget."""
+        """Scale and offset that place the photograph (and, for the trail, its ridge) in the widget."""
         width, height = float(self.width()), float(self.height())
+        scene_width, scene_height = self.scene_size
         if self.scene.isNull() or width <= 0 or height <= 0:
             return None
         if self.trail:
-            # Centre the trail (image x 150..1331) and keep both of its ends inside
-            # the widget, while the photograph still covers the whole banner.
-            low = max(width / 1481.0, height / SCENE_HEIGHT)
-            high = max(low, (width - 120.0) / 1181.0)
-            scale = min(max(0.8, low), high)
-            offset_x = min(0.0, max(width - SCENE_WIDTH * scale, width / 2.0 - 740.5 * scale))
-            offset_y = min(0.0, (height - 64.0) - SKYLINE_BOTTOM * scale)
+            # Fotoğraf banner'ı kaplar; patikanın iki ucu da görünür: zirve sağda, başlangıç solda.
+            start_x, summit_x, summit_y = ROUTE[0][0], ROUTE[-1][0], ROUTE[-1][1]
+            scale = max(width / scene_width, height / scene_height)
+            fit = (width - 90.0) / float(summit_x - start_x)
+            if fit < scale:
+                # Çok dar banner: patika sığsın diye fotoğraf küçülür, alta yaslanır (üstte koyu gökyüzü kalır).
+                scale = fit
+                offset_y = height - scene_height * scale
+            else:
+                offset_y = min(0.0, max(height - scene_height * scale, 64.0 - summit_y * scale))
+            offset_x = min(0.0, max(width - scene_width * scale, 40.0 - start_x * scale))
             return scale, offset_x, offset_y
-        scale = max(width / SCENE_WIDTH, height / SCENE_HEIGHT)
-        return scale, (width - SCENE_WIDTH * scale) / 2.0, -(SCENE_HEIGHT * scale - height) * 0.24
+        scale = max(width / scene_width, height / scene_height)
+        focus_y = 0.24 if self.scene_name == 'ayarlar' else 0.55
+        return scale, width - scene_width * scale, -(scene_height * scale - height) * focus_y
 
     def backdrop(self):
         """Photograph + veil for the current size, rendered once and reused on every repaint."""
@@ -172,6 +181,10 @@ class HeroBanner(QWidget):
         mapping = self.mapping()
         if self.trail and mapping:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if self.radius:
+                clip = QPainterPath()
+                clip.addRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.radius, self.radius)
+                painter.setClipPath(clip)
             self.paint_trail(painter, *mapping)
         painter.end()
 
@@ -179,29 +192,31 @@ class HeroBanner(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         rect = QRectF(self.rect())
+        clip = QPainterPath()
         if self.radius:
-            clip = QPainterPath()
             clip.addRoundedRect(rect.adjusted(.5, .5, -.5, -.5), self.radius, self.radius)
             painter.setClipPath(clip)
         painter.fillRect(rect, QColor('#0B1220'))
         mapping = self.mapping()
         if mapping:
             scale, offset_x, offset_y = mapping
-            painter.drawPixmap(QRectF(offset_x, offset_y, SCENE_WIDTH * scale, SCENE_HEIGHT * scale),
+            scene_width, scene_height = self.scene_size
+            painter.drawPixmap(QRectF(offset_x, offset_y, scene_width * scale, scene_height * scale),
                                self.scene, QRectF(self.scene.rect()))
-        if self.trail:
-            veil = QLinearGradient(0, 0, 0, rect.height())
-            veil.setColorAt(0, QColor(7, 11, 18, 135))
-            veil.setColorAt(.30, QColor(7, 11, 18, 20))
-            veil.setColorAt(.55, QColor(7, 11, 18, 0))
-            veil.setColorAt(.86, QColor(7, 11, 18, 150))
-            veil.setColorAt(1, QColor(7, 11, 18, 255))
-        else:
-            veil = QLinearGradient(0, 0, rect.width(), 0)
-            veil.setColorAt(0, QColor(7, 11, 18, 225))
-            veil.setColorAt(.55, QColor(7, 11, 18, 150))
-            veil.setColorAt(1, QColor(7, 11, 18, 70))
+            if offset_x + scene_width * scale < rect.width():          # dar pencerede sağda boşluk kalmasın
+                painter.fillRect(QRectF(offset_x + scene_width * scale, 0, rect.width(), rect.height()), QColor('#0B1220'))
+        # Soldan sağa koyu perde: yazılar fotoğrafın üstünde okunur kalır.
+        veil = QLinearGradient(0, 0, rect.width(), 0)
+        veil.setColorAt(0, QColor(7, 11, 18, 215))
+        veil.setColorAt(.38, QColor(7, 11, 18, 120))
+        veil.setColorAt(.62, QColor(7, 11, 18, 25))
+        veil.setColorAt(1, QColor(7, 11, 18, 0))
         painter.fillRect(rect, QBrush(veil))
+        if self.radius:
+            painter.setClipping(False)
+            painter.setPen(QPen(QColor(255, 255, 255, 26), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(clip)
 
     def paint_trail(self, painter, scale, offset_x, offset_y):
         def place(point):
@@ -212,17 +227,24 @@ class HeroBanner(QWidget):
 
         total, position = self.total, self.position
         here = position / total
+        # Kalan yol: beyaz noktalı çizgi; her adım küçük bir nokta.
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(_round_pen(QColor(255, 255, 255, 115), 2))
+        dotted = _round_pen(QColor(255, 255, 255, 215), 2.6)
+        dotted.setDashPattern([0.1, 3.2])
+        painter.setPen(dotted)
         painter.drawPolyline(line(here, 1.0))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 185))
+        painter.setBrush(QColor(255, 255, 255, 235))
         for step in range(math.floor(position) + 1, total):
             if step not in CAMPS:
-                painter.drawEllipse(place(trail_point(step / total)), 2.6, 2.6)
+                painter.drawEllipse(place(trail_point(step / total)), 2.8, 2.8)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         if position > 0:
-            painter.setPen(_round_pen(QColor(10, 18, 34, 140), 7))
+            glow = QColor(self.accent)
+            glow.setAlpha(70)
+            painter.setPen(_round_pen(glow, 10))
+            painter.drawPolyline(line(0.0, here))
+            painter.setPen(_round_pen(QColor(10, 18, 34, 150), 6.5))
             painter.drawPolyline(line(0.0, here))
             painter.setPen(_round_pen(self.accent, 4))
             painter.drawPolyline(line(0.0, here))
@@ -256,30 +278,33 @@ class HeroBanner(QWidget):
                 painter.drawText(box, label, text_option)
         # Start of the trail (hidden under the climber while still at the start).
         start = place(trail_point(0.0))
-        start = place(trail_point(0.0))
         if math.hypot(start.x() - spot_here.x(), start.y() - spot_here.y()) > 26:
             painter.setPen(QPen(QColor('#0A1222'), 2))
             painter.setBrush(self.accent)
             painter.drawEllipse(start, 5, 5)
         # Summit flag.
         summit = place(trail_point(1.0))
+        pole = max(18.0, min(30.0, summit.y() - 6))
         painter.setPen(_round_pen('#FFFFFF', 2.6))
-        painter.drawLine(summit, QPointF(summit.x(), summit.y() - 38))
+        painter.drawLine(summit, QPointF(summit.x(), summit.y() - pole))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor('#F2C063'))
-        painter.drawPolygon(QPolygonF([QPointF(summit.x(), summit.y() - 38), QPointF(summit.x() + 28, summit.y() - 29),
-                                       QPointF(summit.x(), summit.y() - 20)]))
         painter.setBrush(QColor('#FFFFFF'))
+        painter.drawPolygon(QPolygonF([QPointF(summit.x(), summit.y() - pole), QPointF(summit.x() + 22, summit.y() - pole + 6.5),
+                                       QPointF(summit.x(), summit.y() - pole + 13)]))
         painter.drawEllipse(summit, 4.5, 4.5)
-        font = _font(14, QFont.Weight.ExtraBold)
+        font = _font(13, QFont.Weight.ExtraBold)
         label = f'Zirve · {total}. adım'
-        width = QFontMetricsF(font).horizontalAdvance(label) + 8
-        left = summit.x() + 36
+        width = QFontMetricsF(font).horizontalAdvance(label) + 22
+        left = summit.x() + 30
         if left + width > self.width() - 8:
             left = summit.x() - 12 - width          # no room on the right: put it left of the pole
+        tag = QRectF(left, max(6.0, summit.y() - pole - 2), width, 24)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(10, 18, 34, 190))
+        painter.drawRoundedRect(tag, 12, 12)
         painter.setPen(QColor('#FFFFFF'))
         painter.setFont(font)
-        painter.drawText(QRectF(left, summit.y() - 44, width, 24), label, text_option)
+        painter.drawText(tag, label, text_option)
         # Camps: a small tent every five steps; reached ones take the accent colour.
         upcoming = next((step for step in CAMPS if step > position and step < total), None)
         for number, step in enumerate(CAMPS, 1):
@@ -295,9 +320,9 @@ class HeroBanner(QWidget):
                 font = _font(11, QFont.Weight.ExtraBold)
                 label = f'{number}. kamp'
                 width = QFontMetricsF(font).horizontalAdvance(label) + 8
-                painter.setPen(QColor(255, 255, 255, 215))
+                painter.setPen(QColor(255, 255, 255, 225))
                 painter.setFont(font)
-                painter.drawText(QRectF(base.x() - width / 2, base.y() - 30, width, 16), label, text_option)
+                painter.drawText(QRectF(base.x() - width / 2, base.y() + 6, width, 16), label, text_option)
         # The climber, with a slowly breathing halo.
         spot = place(trail_point(here))
         painter.setPen(Qt.PenStyle.NoPen)
@@ -309,24 +334,46 @@ class HeroBanner(QWidget):
         painter.setPen(QPen(self.accent, 3.5))
         painter.setBrush(QColor('#FFFFFF'))
         painter.drawEllipse(spot, 9, 9)
-        font = _font(14, QFont.Weight.ExtraBold)
-        label = 'Zirvedesin' if position >= total else ('Başlangıçtasın' if position == 0 else f'Buradasın · {step_place(position)}')
-        width = QFontMetricsF(font).horizontalAdvance(label) + 30
+        font = _font(15, QFont.Weight.ExtraBold)
+        if position >= total:
+            label = 'Zirvedesin'
+        elif position == 0:
+            label = 'Başlangıçtasın'
+        else:
+            label = f'{steps_text(position)} / {total} adım'
+        width = QFontMetricsF(font).horizontalAdvance(label) + 32
         left = max(8.0, min(spot.x() - width / 2, self.width() - width - 8))
-        box = QRectF(left, spot.y() - 62, width, 32)
+        box = QRectF(left, spot.y() - 64, width, 34)
+        guard = self.text_guard() if callable(getattr(self, 'text_guard', None)) else None
+        below = False
+        if guard is not None and guard.adjusted(-6, -6, 6, 10).intersects(box):
+            # Yazının üstüne binmesin: önce altına, sığmazsa sağına konur.
+            under = QRectF(left, spot.y() + 30, width, 34)
+            if under.bottom() <= self.height() - 6 and not guard.intersects(under):
+                box, below = under, True
+            else:
+                box = QRectF(min(spot.x() + 26, self.width() - width - 8), spot.y() - 17, width, 34)
+                below = None
+        painter.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        painter.setBrush(QColor(10, 16, 28, 215))
+        painter.drawRoundedRect(box, 10, 10)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor('#FFFFFF'))
-        painter.drawRoundedRect(box, 16, 16)
-        painter.drawPolygon(QPolygonF([QPointF(spot.x() - 7, spot.y() - 31), QPointF(spot.x() + 7, spot.y() - 31),
-                                       QPointF(spot.x(), spot.y() - 22)]))
-        painter.setPen(QColor(INK))
+        if below is None:
+            pass
+        elif below:
+            painter.drawPolygon(QPolygonF([QPointF(spot.x() - 7, spot.y() + 30.5), QPointF(spot.x() + 7, spot.y() + 30.5),
+                                           QPointF(spot.x(), spot.y() + 22)]))
+        else:
+            painter.drawPolygon(QPolygonF([QPointF(spot.x() - 7, spot.y() - 30.5), QPointF(spot.x() + 7, spot.y() - 30.5),
+                                           QPointF(spot.x(), spot.y() - 22)]))
+        painter.setPen(QColor('#FFFFFF'))
         painter.setFont(font)
         painter.drawText(box, label, text_option)
         if fell_note:
             font = _font(12, QFont.Weight.ExtraBold)
             width = QFontMetricsF(font).horizontalAdvance(fell_note) + 22
             left = max(8.0, min(spot.x() - width / 2, self.width() - width - 8))
-            note = QRectF(left, spot.y() + 30, width, 24)
+            note = QRectF(left, spot.y() + (70 if below else 22), width, 24)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(10, 18, 34, 225))
             painter.drawRoundedRect(note, 12, 12)
@@ -377,16 +424,23 @@ class Ring(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         size = float(min(self.width(), self.height()))
-        thickness = max(5.0, size / 12.0)
-        circle = QRectF(thickness / 2 + 1, thickness / 2 + 1, size - thickness - 2, size - thickness - 2)
+        thickness = max(5.0, size / 10.5)
+        pad = thickness / 2 + size * .045            # parıltıya yer
+        circle = QRectF(pad, pad, size - 2 * pad, size - 2 * pad)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(_round_pen(QColor(255, 255, 255, 28), thickness))
+        painter.setPen(_round_pen(QColor(255, 255, 255, 30), thickness))
         painter.drawEllipse(circle)
         if self._shown > 0:
+            span = -int(round(360 * 16 * self._shown))
+            for width, alpha in ((thickness * 2.1, 26), (thickness * 1.55, 46)):     # yumuşak parıltı
+                halo = QColor(self.color)
+                halo.setAlpha(alpha)
+                painter.setPen(_round_pen(halo, width))
+                painter.drawArc(circle, 90 * 16, span)
             painter.setPen(_round_pen(self.color, thickness))
-            painter.drawArc(circle, 90 * 16, -int(round(360 * 16 * self._shown)))
+            painter.drawArc(circle, 90 * 16, span)
         centre = size / 2
-        if self.done:
+        if self.done and not self.text:
             painter.setPen(_round_pen(self.color, max(3.0, size / 26.0)))
             painter.drawPolyline(QPolygonF([QPointF(centre - size * .15, centre + size * .01),
                                             QPointF(centre - size * .04, centre + size * .12),
@@ -395,7 +449,7 @@ class Ring(QWidget):
             option = QTextOption(Qt.AlignmentFlag.AlignCenter)
             long_text = len(self.text) > 5
             painter.setPen(QColor('#FFFFFF'))
-            painter.setFont(_font(size * (.15 if long_text else .21), QFont.Weight.Bold))
+            painter.setFont(_font(size * (.14 if long_text else .225), QFont.Weight.ExtraBold))
             painter.drawText(QRectF(0, centre - size * (.19 if self.caption else .13), size, size * .26), self.text, option)
             if self.caption:
                 painter.setPen(self.color)
@@ -685,7 +739,7 @@ class GlowCard(QFrame):
         clip = QPainterPath()
         clip.addRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 17, 17)
         painter.setClipPath(clip)
-        centre = QPointF(self.width() / 2, 78)
+        centre = QPointF(self.width() / 2, getattr(self, 'glow_y', 78))
         light = QRadialGradient(centre, max(150.0, self.width() * .62))
         inner, outer = QColor(self.glow), QColor(self.glow)
         inner.setAlphaF(self.strength)
@@ -892,3 +946,196 @@ class SmoothScrollArea(QScrollArea):
         self._glide.setEndValue(self._target)
         self._glide.start()
         event.accept()
+
+
+class WeekDots(QWidget):
+    """Haftanın yedi günü: yapılan gün dolu ve işaretli, bugün halkalı, diğerleri boş halka."""
+
+    NAMES = ('Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz')
+
+    def __init__(self, color=ACCENT, parent=None):
+        super().__init__(parent)
+        self.color = QColor(color)
+        self.done = set()
+        self.today = 0
+        self.setMinimumSize(230, 62)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_state(self, done_indexes, today_index, color=None):
+        self.done = set(int(i) for i in done_indexes)
+        self.today = int(today_index)
+        if color is not None:
+            self.color = QColor(color)
+        self.setToolTip('Bu hafta yapılan günler: ' + (', '.join(self.NAMES[i] for i in sorted(self.done)) or 'henüz yok'))
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        step = self.width() / 7.0
+        radius = min(15.0, step * .32)
+        option = QTextOption(Qt.AlignmentFlag.AlignCenter)
+        for index, name in enumerate(self.NAMES):
+            centre = QPointF(step * index + step / 2, radius + 3)
+            if index in self.done:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(self.color)
+                painter.drawEllipse(centre, radius, radius)
+                painter.setPen(_round_pen('#06231D', 2.4))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPolyline(QPolygonF([QPointF(centre.x() - radius * .42, centre.y() + radius * .02),
+                                                QPointF(centre.x() - radius * .1, centre.y() + radius * .34),
+                                                QPointF(centre.x() + radius * .45, centre.y() - radius * .3)]))
+            else:
+                today = index == self.today
+                painter.setPen(QPen(QColor(ACCENT) if today else QColor('#5B6778'), 2.4 if today else 1.6))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(centre, radius - 1, radius - 1)
+            painter.setPen(QColor(ACCENT) if index == self.today else QColor('#B7C2CF'))
+            painter.setFont(_font(13, QFont.Weight.ExtraBold if index == self.today else QFont.Weight.DemiBold))
+            painter.drawText(QRectF(step * index, radius * 2 + 10, step, 20), name, option)
+        painter.end()
+
+
+class DayCell(QPushButton):
+    """Hedefler şeridinde bir gün: tam (dolu), kısmi (dolduğu kadar), telafi, boş, dinlenme (çizgi), gelecek."""
+
+    def __init__(self, status, color, fraction=0.0, today=False, filled_color=None, parent=None):
+        super().__init__('', parent)
+        self.status, self.color, self.fraction, self.today = status, QColor(color), max(0.0, min(1.0, fraction)), today
+        self.filled_color = QColor(filled_color) if filled_color else QColor(color)
+        self.setMinimumSize(6, 28)
+        self.setMaximumHeight(28)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        radius = min(6.0, rect.width() / 3)
+        hover = self.underMouse()
+        if self.status == 'Dinlenme':
+            painter.setPen(_round_pen('#5B6778', 2))
+            middle = rect.center().y()
+            painter.drawLine(QPointF(rect.center().x() - min(5, rect.width() / 3), middle),
+                             QPointF(rect.center().x() + min(5, rect.width() / 3), middle))
+        else:
+            base = {'Gelecek': '#172131', 'Bugün': '#172131', 'Kaçırıldı': '#3A4658'}.get(self.status, '#1E2A3B')
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(base))
+            painter.drawRoundedRect(rect, radius, radius)
+            share = {'Tamamlandı': 1.0, 'Telafi': 1.0}.get(self.status, self.fraction if self.status == 'Kısmi' else 0.0)
+            if share > 0:
+                fill = QColor(self.filled_color if self.status == 'Telafi' else self.color)
+                if self.status == 'Kısmi':
+                    fill.setAlpha(235)
+                clip = QPainterPath()
+                clip.addRoundedRect(rect, radius, radius)
+                painter.setClipPath(clip)
+                height = rect.height() * max(0.22, share)
+                painter.setBrush(fill)
+                painter.drawRect(QRectF(rect.left(), rect.bottom() - height, rect.width(), height))
+                painter.setClipping(False)
+            if self.status == 'Telafi':
+                painter.setPen(QPen(self.color, 1.4))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(rect.adjusted(.7, .7, -.7, -.7), radius, radius)
+        if self.today or hover:
+            painter.setPen(QPen(QColor('#EEF2F6'), 2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(rect.adjusted(1, 1, -1, -1), radius, radius)
+        painter.end()
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self.update()
+
+
+class MonthCalendar(QWidget):
+    """Görevler takvimi: ay ızgarası; görevi olan günler noktalı, bugün yeşil, seçili gün halkalı."""
+
+    day_clicked = Signal(object)
+    NAMES = ('Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz')
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from datetime import date as _date
+        self.month = _date.today().replace(day=1)
+        self.today = _date.today()
+        self.selected = None
+        self.marks = {}
+        self.setMinimumSize(300, 270)
+        self.setMouseTracking(True)
+        self._hover = None
+
+    def set_state(self, month, today, marks, selected=None):
+        self.month, self.today, self.marks, self.selected = month.replace(day=1), today, dict(marks), selected
+        self.update()
+
+    def _cells(self):
+        from datetime import timedelta as _td
+        first = self.month - _td(days=self.month.weekday())
+        top = 34.0
+        width = self.width() / 7.0
+        height = (self.height() - top) / 6.0
+        for index in range(42):
+            day = first + _td(days=index)
+            row, column = divmod(index, 7)
+            yield day, QRectF(column * width, top + row * height, width, height)
+
+    def mousePressEvent(self, event):
+        for day, rect in self._cells():
+            if rect.contains(event.position()):
+                self.day_clicked.emit(day)
+                return
+
+    def mouseMoveEvent(self, event):
+        hover = next((day for day, rect in self._cells() if rect.contains(event.position())), None)
+        if hover != self._hover:
+            self._hover = hover
+            self.setCursor(Qt.CursorShape.PointingHandCursor if hover else Qt.CursorShape.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, event):
+        self._hover = None
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        option = QTextOption(Qt.AlignmentFlag.AlignCenter)
+        width = self.width() / 7.0
+        painter.setFont(_font(14, QFont.Weight.Bold))
+        painter.setPen(QColor('#C3CCD8'))
+        for column, name in enumerate(self.NAMES):
+            painter.drawText(QRectF(column * width, 0, width, 26), name, option)
+        for day, rect in self._cells():
+            inside = day.month == self.month.month
+            centre = rect.center()
+            radius = min(rect.width(), rect.height()) * .40
+            if day == self.today:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(ACCENT))
+                painter.drawEllipse(centre, radius, radius)
+            elif day == self.selected or day == self._hover:
+                painter.setPen(QPen(QColor(ACCENT) if day == self.selected else QColor(255, 255, 255, 70), 1.6))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(centre, radius, radius)
+            painter.setPen(QColor('#06231D') if day == self.today else (QColor('#EEF2F6') if inside else QColor('#5B6778')))
+            painter.setFont(_font(16, QFont.Weight.ExtraBold if day == self.today else QFont.Weight.DemiBold))
+            painter.drawText(rect.adjusted(0, -3, 0, -3), str(day.day), option)
+            colors = self.marks.get(day)
+            if colors:
+                shown = colors[:3]
+                spread = 7.0
+                start = centre.x() - spread * (len(shown) - 1) / 2
+                for offset, color in enumerate(shown):
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QColor('#06231D') if day == self.today else QColor(color))
+                    painter.drawEllipse(QPointF(start + offset * spread, centre.y() + radius * .62), 2.4, 2.4)
+        painter.end()

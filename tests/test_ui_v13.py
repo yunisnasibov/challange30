@@ -107,17 +107,19 @@ def test_banner_follows_full_empty_and_partial_days(desktop):
 
 
 def test_trail_geometry_starts_on_the_ridge_and_ends_at_the_summit():
-    assert trail_point(0) == (150, 437)
-    assert tuple(round(value) for value in trail_point(1)) == (1331, 223)
-    assert len(trail_between(0, 1)) == 67
+    from challenge30.ui.widgets import ROUTE
+    assert trail_point(0) == ROUTE[0] == (1150, 322)
+    assert tuple(round(value) for value in trail_point(1)) == ROUTE[-1] == (2046, 49)
+    assert len(trail_between(0, 1)) == len(ROUTE)
     halves = trail_between(0, .5) + trail_between(.5, 1)
-    assert halves[0] == (150, 437) and tuple(round(v) for v in halves[-1]) == (1331, 223)
+    assert halves[0] == ROUTE[0] and tuple(round(v) for v in halves[-1]) == ROUTE[-1]
     assert all(a[0] <= b[0] for a, b in zip(trail_between(0, 1), trail_between(0, 1)[1:]))
 
 
 @pytest.mark.parametrize("width", [700, 960, 1120, 1500, 1920, 2560, 3840])
 @pytest.mark.parametrize("position,fell", [(0, None), (4, 5), (17, None), (30, None)])
 def test_banner_paints_trail_and_marker_where_the_climber_is(qt_app, width, position, fell):
+    from challenge30.ui.widgets import SCENE_HEIGHT, SCENE_WIDTH, SKYLINE_BOTTOM
     banner = HeroBanner(trail=True)
     size = (width, banner.height_for(width))
     banner.setFixedHeight(size[1])
@@ -133,12 +135,13 @@ def test_banner_paints_trail_and_marker_where_the_climber_is(qt_app, width, posi
     x, y = trail_point(position / 30)
     pixel = canvas.toImage().pixelColor(int(offset_x + x * scale), int(offset_y + y * scale))
     assert (pixel.red(), pixel.green(), pixel.blue()) == (255, 255, 255)      # centre of the marker
-    assert offset_x <= 0 and offset_y <= 0                                   # the photograph covers the banner
-    assert offset_x + 1672 * scale >= size[0] and offset_y + 941 * scale >= size[1]
+    assert offset_x <= 0 and offset_x + SCENE_WIDTH * scale >= size[0]       # the photograph covers the width
+    if width >= 912:                                                          # pencerenin en dar hali ve üstü
+        assert offset_y <= 0 and offset_y + SCENE_HEIGHT * scale >= size[1]   # ...and the height
     start, summit = trail_point(0), trail_point(1)
     assert 40 <= offset_x + start[0] * scale and offset_x + summit[0] * scale <= size[0] - 40
-    assert offset_y + summit[1] * scale >= 56                                # room for the flag and its label
-    assert offset_y + 449 * scale <= size[1] - 30                            # the lowest ridge point stays visible
+    assert offset_y + summit[1] * scale >= 36                                # room for the flag
+    assert offset_y + SKYLINE_BOTTOM * scale <= size[1] - 20                 # the lowest ridge point stays visible
 
 
 def test_custom_widgets_paint_without_errors(desktop, qt_app, monkeypatch):
@@ -384,8 +387,9 @@ def test_day_window_suggests_what_is_left_and_explains_timer_work(desktop):
 
 
 def test_banner_backdrop_is_rendered_once_per_size_and_shared(qt_app):
-    first, second = HeroBanner(trail=True), HeroBanner(radius=18)
+    first, second = HeroBanner(trail=True), HeroBanner(trail=True, radius=20)
     assert first.scene is second.scene                       # fotoğraf bir kez çözülür
+    assert HeroBanner(scene='hesap').scene is HeroBanner(scene='hesap').scene
     first.resize(900, 430)
     assert first.backdrop() is first.backdrop()               # aynı boyutta yeniden çizilmez
     cached = first.backdrop()
@@ -860,13 +864,20 @@ def test_goal_can_be_deleted_from_its_card_after_a_backup(desktop, monkeypatch):
     sample(window, clocks, 3)
     card = next(window.challenge_layout.itemAt(i).widget() for i in range(window.challenge_layout.count())
                 if any(l.text() == "Yanlış açılan" for l in window.challenge_layout.itemAt(i).widget().findChildren(QLabel)))
-    remove = next(b for b in card.findChildren(QPushButton) if b.text() == "Sil")
+    # Sil, kartın … menüsünde (yeni tasarım): menü açılınca "Sil" seçilir.
+    more = next(b for b in card.findChildren(QPushButton) if b.accessibleName() == "Hedef işlemleri")
+    menus = []
+    monkeypatch.setattr(window, "show_menu", lambda menu, anchor: menus.append(menu))
+
+    def remove():
+        more.click()
+        next(a for a in menus[-1].actions() if a.text().startswith("Sil")).trigger()
     asked = []
     monkeypatch.setattr(main_window, "confirm", lambda parent, title, text: asked.append(text) or False)
-    remove.click()
+    remove()
     assert repo.get_challenge(wrong) is not None and window.timer.state == "running"     # vazgeçildi
     monkeypatch.setattr(main_window, "confirm", lambda parent, title, text: asked.append(text) or True)
-    remove.click()
+    remove()
     assert "Yanlış açılan" in asked[0] and "elle eklenen" in asked[0] and "yedek" in asked[0]
     assert repo.get_challenge(wrong) is None and window.timer.state == "idle"
     assert window.timer_combo.findData(wrong) < 0 and wrong not in window._goal_cards
@@ -916,7 +927,7 @@ def test_weekly_habit_card_counts_the_week_and_today_button_toggles(desktop):
     sport = repo.add_habit("Spor", 3, monday - timedelta(days=14), "#78A9FF")
     window.refresh()
     card = window._habit_cards[sport]
-    assert window.goal_grid.count() == 5                                    # 4 hedef + spor
+    assert window.goal_grid.count() == 4 and not window.habit_frame.isHidden()   # 4 hedef; spor "Haftalık hedef" kutusunda
     assert card["ring"].text == "0/3" and card["ring"].caption == "BU HAFTA"
     assert card["button"].text() == "Bugün yaptım"
     card["button"].click()

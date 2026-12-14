@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QVBoxLayout
 
 from ..sync import FOLDER_NAME, drive_candidates
 from .dialogs import confirm, info
@@ -159,28 +159,40 @@ class SyncMixin:
         pending['start']()
 
     # ---- Ayarlar paneli -----------------------------------------------------------------
-    def build_sync_panel(self, column):
-        frame, box = panel()
-        box.setContentsMargins(20, 16, 20, 16)
-        box.setSpacing(8)
-        box.addWidget(label('Senkron · Google Drive', 'subtitle'))
+    def build_sync_panel(self, box):
+        """Ayarlar'daki "Senkronizasyon ve yedekleme" kartının Google Drive satırı."""
+        from .theme import icon_label, line, with_icon
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        row.setContentsMargins(0, 8, 0, 10)
+        texts = QVBoxLayout()
+        texts.setSpacing(3)
+        title = label('Google Drive', 'setname')
+        title.setStyleSheet('font-size:16px;font-weight:600;')
+        texts.addWidget(title)
         self.sync_status = label('', 'soft')
         self.sync_status.setWordWrap(True)
-        box.addWidget(self.sync_status)
+        self.sync_status.setStyleSheet('font-size:13px;')
+        texts.addWidget(self.sync_status)
         self.sync_detail = label('', 'rowhint')
         self.sync_detail.setWordWrap(True)
-        box.addWidget(self.sync_detail)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.sync_connect_button = button('Google Drive\'a bağla', self.connect_drive)
-        self.sync_now_button = button('Şimdi eşitle', lambda checked=False: self.sync_step(force=True))
+        texts.addWidget(self.sync_detail)
+        row.addLayout(texts, 1)
+        buttons = QVBoxLayout()
+        buttons.setSpacing(6)
+        self.sync_connect_button = with_icon(button('Bağlan', self.connect_drive), 'link', '#5FE0C2', 17)
+        self.sync_connect_button.setObjectName('outline')
+        self.sync_connect_button.setToolTip('Google Drive\'a bağla: veriler diğer bilgisayarınla aynı kalır.')
+        self.sync_now_button = with_icon(button('Şimdi eşitle', lambda checked=False: self.sync_step(force=True)), 'refresh', '#5FE0C2', 16)
+        self.sync_now_button.setObjectName('outline')
         self.sync_off_button = button('Bağlantıyı kes', self.disconnect_drive)
         self.sync_off_button.setObjectName('ghost')
         for widget in (self.sync_connect_button, self.sync_now_button, self.sync_off_button):
-            row.addWidget(widget)
-        row.addStretch()
+            buttons.addWidget(widget)
+        buttons.addStretch()
+        row.addLayout(buttons)
         box.addLayout(row)
-        column.addWidget(frame)
+        box.addWidget(line())
         self.paint_sync_status()
 
     def paint_sync_status(self):

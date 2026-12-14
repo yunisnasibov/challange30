@@ -11,7 +11,7 @@ from typing import Any, Iterable
 MONTH_NAMES = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül",
                "Ekim", "Kasım", "Aralık"]
 CATEGORY_NAMES = {"ders": "Ders", "is": "İş", "kisisel": "Kişisel"}
-CATEGORY_COLORS = {"ders": "#78A9FF", "is": "#F2C063", "kisisel": "#B49BFA"}
+CATEGORY_COLORS = {"ders": "#C3A6FF", "is": "#78A9FF", "kisisel": "#5FE0C2"}
 
 
 def _date(value: date | str) -> date:
