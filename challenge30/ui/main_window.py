@@ -1,3 +1,4 @@
+import sys
 import ctypes
 import json
 import logging
@@ -137,7 +138,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self._tasks=[]; self._report_tasks=[]; self._report_generation=0; self._history_tasks=[]; self._history_generation=0; self._quitting=False; self._tick_count=0; self._notified=set(); self._end_notified=None;self._timer_fault=None
         self._card_live={};self._maintenance_day=None;self._maintenance_due=True;self._maintenance_retry=0.0;self._tray_tip='Challenge 30'
         self.sync=None;self._remote_timer=None;self._takeover=None;self._update=None;self._update_job=None;self._update_target=None;self._goal_cards={};self._climb=None;self.mini=None;self._hidden_to_tray=False;self._mini_enabled=True
-        self.setWindowTitle('Challenge 30'); self.setWindowIcon(QIcon(str(asset_path('icon.svg'))))
+        self.setWindowTitle('Challenge 30'); self.setWindowIcon(QIcon(str(asset_path('icon-mac.svg' if sys.platform=='darwin' else 'icon.svg'))))
         self.resize(1500,960); self.setMinimumSize(960,600)
         self._signatures={};self._celebrated=set();self._celebration_ready=False
         self._accounts=None;self._credits={};self._account_window='month';self._week_notice=None

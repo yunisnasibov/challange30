@@ -24,11 +24,11 @@ MAC = sys.platform == 'darwin'
 VERSION = re.search(r'__version__\s*=\s*"([^"]+)"', open('challenge30/__init__.py', encoding='utf-8').read()).group(1)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='Challenge30',
           debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
-          console=bool(os.environ.get('CHALLENGE30_DEBUG')), icon='challenge30/assets/icon.ico',
+          console=bool(os.environ.get('CHALLENGE30_DEBUG')), icon='challenge30/assets/icon.icns' if MAC else 'challenge30/assets/icon.ico',
           version=None if MAC else 'scripts/version_info.txt', target_arch=None)
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='Challenge30')
 if MAC:
-    app = BUNDLE(coll, name='Challenge30.app', icon='challenge30/assets/icon.ico',
+    app = BUNDLE(coll, name='Challenge30.app', icon='challenge30/assets/icon.icns',
                  bundle_identifier='com.challenge30.app',
                  info_plist={'CFBundleDisplayName': 'Challenge 30', 'CFBundleName': 'Challenge 30',
                              'CFBundleShortVersionString': VERSION, 'CFBundleVersion': VERSION,

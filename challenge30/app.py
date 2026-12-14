@@ -68,7 +68,7 @@ def main(argv=None):
     QLocale.setDefault(QLocale(QLocale.Language.Turkish,QLocale.Country.Turkey))
     QFontDatabase.addApplicationFont(str(asset_path('Manrope.ttf')))
     app.setFont(QFont('Manrope',10)); app.setStyle('Fusion'); app.setStyleSheet(STYLE)
-    app.setWindowIcon(QIcon(str(asset_path('icon.svg'))))
+    app.setWindowIcon(QIcon(str(asset_path('icon-mac.svg' if sys.platform=='darwin' else 'icon.svg'))))
     translator=QTranslator(app)
     if translator.load('qtbase_tr',QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):app.installTranslator(translator)
     data=args.data_dir or data_directory(); data.mkdir(parents=True,exist_ok=True)
