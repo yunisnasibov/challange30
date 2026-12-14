@@ -188,9 +188,15 @@ class PlannerMixin:
     def planner_today(self):
         return self.workday.logical_day(datetime.now())
 
+    def habit_period(self):
+        """Hedeflerin şimdiki 30 günlük dönemi (dağın dönemi); yoksa None."""
+        climb = getattr(self, '_climb', None) or {}
+        return (climb['start'], climb['end']) if climb.get('start') and climb.get('end') else None
+
     def habit_summaries(self, include_archived=False):
         today = self.planner_today()
-        return [habit_summary(h, self.repo.habit_days(h['id']), today) | {'archived': bool(h['archived'])}
+        period = self.habit_period()
+        return [habit_summary(h, self.repo.habit_days(h['id']), today, period) | {'archived': bool(h['archived'])}
                 for h in self.repo.list_habits(include_archived)]
 
     def toggle_habit_today(self, habit_id):
@@ -236,9 +242,9 @@ class PlannerMixin:
         summaries = self.habit_summaries()
         self.habit_account_panel.setVisible(bool(summaries))
         columns = max(2, min(4, len(summaries)))
-        closing = {'week': 'Hafta sonuna kadar', 'month': 'Ay sonuna kadar', 'period': 'Başladığından beri',
+        closing = {'week': 'Hafta sonuna kadar', 'month': 'Ay sonuna kadar', 'period': 'Dönem sonuna kadar',
                    'year': 'Yıl sonuna kadar'}[key]
-        caption = {'week': 'BU HAFTA', 'month': 'BU AY', 'period': 'TOPLAM', 'year': 'BU YIL'}[key]
+        caption = {'week': 'BU HAFTA', 'month': 'BU AY', 'period': 'BU DÖNEM', 'year': 'BU YIL'}[key]
         for index, summary in enumerate(summaries):
             w = summary['windows'][key]
             card = GlowCard(summary['color'])
@@ -259,9 +265,8 @@ class PlannerMixin:
             name.setWordWrap(True)
             box.addWidget(name)
             box.addWidget(self.centered(label(f"Haftada {summary['per_week']} gün", 'rowhint')))
-            rows = [('Yapılan', f"{w['done']} gün")]
-            if key != 'period':
-                rows += [('Bugüne kadar gereken', f"{w['due']} gün"), (closing, f"{w['target']} gün")]
+            rows = [('Yapılan', f"{w['done']} gün"), ('Bugüne kadar gereken', f"{w['due']} gün"),
+                    (closing, f"{w['target']} gün")]
             rows.append(('Hedefi tutan hafta', f"{w['weeks_hit']} / {w['weeks']}"))
             figures = QGridLayout()
             figures.setHorizontalSpacing(10)
@@ -279,24 +284,27 @@ class PlannerMixin:
             gap = w['done'] - w['due']
             if not w['active']:
                 text, tone = 'Henüz başlamadı', MUTED
-            elif key == 'period' or gap == 0:
+            elif gap == 0:
                 text, tone = 'Yolunda', MUTED
             else:
                 text, tone = (f'{gap} gün önde', ACCENT) if gap > 0 else (f'{-gap} gün geride', AMBER)
             box.addWidget(pill(text, tone), 0, Qt.AlignmentFlag.AlignHCenter)
             if key == 'week':
                 sentence = habit_week_text(summary)
-            elif key == 'period':
-                sentence = f"Başlangıç {summary['start']:%d.%m.%Y} · toplam {w['done']} gün"
+            elif not w['active']:
+                sentence = f"{summary['start']:%d.%m.%Y} günü başlıyor."
             elif w['remaining'] <= 0:
                 sentence = 'Bu aralığın hedefi tamam.'
             else:
                 sentence = f"{closing.replace(' kadar', '')} {w['remaining']} gün daha."
-            if key in ('period', 'year'):
-                past = [f"{MONTH_NAMES[m['month'] - 1]} {m['count']}" for m in summary['months'][:4]
-                        if key == 'period' or m['year'] == summary['windows']['year']['end'].year]
+            if key == 'period':
+                sentence = f"Dönem {w['start']:%d.%m} – {w['end']:%d.%m.%Y}. " + sentence
+            if key == 'year':
+                # Yılda ay ay kaç gün yapıldı: "Ay ay: Aralık 2 gün · Kasım 6 gün".
+                past = [f"{MONTH_NAMES[m['month'] - 1]} {m['count']} gün" for m in summary['months']
+                        if m['year'] == w['end'].year][:4]
                 if past:
-                    sentence += '\n' + ' · '.join(past) + ' gün'
+                    sentence += '\nAy ay: ' + ' · '.join(past)
             plan = label(sentence, 'rowhint')
             plan.setWordWrap(True)
             plan.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)

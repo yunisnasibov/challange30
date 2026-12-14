@@ -22,7 +22,8 @@ def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def habit_summary(habit: dict, done_days: Iterable[date], today: date) -> dict[str, Any]:
+def habit_summary(habit: dict, done_days: Iterable[date], today: date,
+                  period: tuple[date, date] | None = None) -> dict[str, Any]:
     """Bir haftalık hedefin bugünkü durumu.
 
     * ``week``: bu haftanın (pazartesi-pazar) sayısı, hedef, kalan gün ve tamam mı
@@ -100,7 +101,8 @@ def habit_summary(habit: dict, done_days: Iterable[date], today: date) -> dict[s
     following_month = (month_first + timedelta(days=32)).replace(day=1)
     windows = {"week": window(this_week, this_week + timedelta(days=6)),
                "month": window(month_first, following_month - timedelta(days=1)),
-               "period": window(start, today),
+               # Hedeflerin şimdiki 30 günlük dönemi (yoksa başladığından beri).
+               "period": window(*period) if period else window(start, today),
                "year": window(date(today.year, 1, 1), date(today.year, 12, 31))}
     return {"id": habit["id"], "name": habit["name"], "color": habit["color"], "per_week": per_week,
             "start": start, "today_done": today in days,

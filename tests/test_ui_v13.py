@@ -997,6 +997,13 @@ def test_hesap_shows_weekly_habit_counts_and_settings_opens_history(desktop):
     window.set_account_window("year")
     card = window.habit_account_layout.itemAt(0).widget()
     assert card.findChild(Ring).caption == "BU YIL · GÜN"
+    assert any("Ay ay:" in t for t in [l.text() for l in card.findChildren(QLabel)])
+    # 30 gün görünümü hedeflerin dönemini izler (başlangıçtan beri değil).
+    window.set_account_window("period")
+    card = window.habit_account_layout.itemAt(0).widget()
+    assert card.findChild(Ring).caption == "BU DÖNEM · GÜN"
+    texts = [l.text() for l in card.findChildren(QLabel)]
+    assert "Dönem sonuna kadar" in texts and any(t.startswith("Dönem ") and "–" in t for t in texts)
     # Geçmiş menüde değil; Ayarlar'daki düğmeyle açılır ve Ayarlar seçili kalır.
     window.show_page(4)
     opener = next(b for b in window.stack.widget(4).findChildren(QPushButton) if b.text().startswith("Aç"))

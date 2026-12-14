@@ -139,3 +139,14 @@ def test_habit_windows_for_hesap(repo):
     later = repo.add_habit("Yüzme", 2, date(2026, 12, 20), "#78A9FF")
     w = habit_summary(repo.get_habit(later), [], date(2026, 12, 12))["windows"]
     assert not w["month"]["active"] and w["month"]["target"] == 0
+
+
+def test_habit_period_window_follows_the_goals_30_days(repo):
+    habit = repo.add_habit("İdman", 3, date(2026, 12, 12), "#5FE0C2")
+    for day in (date(2026, 12, 12), date(2026, 12, 13), date(2026, 12, 14)):
+        repo.set_habit_day(habit, day, True)
+    # Hedefler 14 Aralık'ta yeniden başlatıldı: dönem 14.12 – 12.01.
+    period = (date(2026, 12, 14), date(2027, 1, 12))
+    w = habit_summary(repo.get_habit(habit), repo.habit_days(habit), date(2026, 12, 14), period)["windows"]["period"]
+    assert (w["start"], w["end"]) == period
+    assert w["done"] == 1 and w["target"] == 13 and w["due"] == 0 and w["remaining"] == 12   # 3 × 30 / 7 ≈ 13
