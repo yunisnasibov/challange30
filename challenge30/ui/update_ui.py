@@ -190,6 +190,8 @@ class UpdateMixin:
         self.update_install_button.setVisible(can_install and not busy)
         if hasattr(self, 'update_chip'):
             self.update_chip.setVisible(can_install)
+            if can_install:
+                self.update_chip.setText(f"Güncelleme var · {found['latest']}")
         self.update_check_button.setEnabled(not busy)
         if busy and job['kind'] == 'download':
             got, total = self._update_progress

@@ -1100,6 +1100,7 @@ def test_update_panel_finds_new_release_downloads_and_restarts(desktop, tmp_path
     assert wait_for(lambda: window._update_job is None and window._update is not None)
     assert window.update_install_button.isVisibleTo(window) and window.update_chip.isVisibleTo(window)
     assert "9.9.9" in window.update_status.text()
+    assert window.update_chip.text() == "Güncelleme var · 9.9.9"
     window.start_update()
     assert asked and "50 MB" in asked[0]
     assert wait_for(lambda: launched)
