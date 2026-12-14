@@ -18,6 +18,10 @@ Python ya da başka bir şey kurman gerekmez. Windows 11'de denendi; 64 bit Wind
 2. Uygulama imzasız olduğu için ilk açılışta macOS engeller: **Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de Aç"**, sonra tekrar aç. Bu yalnız ilk seferde gerekir.
 3. Pencereyi kapatınca uygulama menü çubuğunda çalışmaya devam eder; tamamen kapatmak için menü çubuğu simgesinden **Tamamen Kapat**.
 
+### Güncellemeler
+
+1.9.0 ve sonrası kendini günceller: yeni sürüm çıkınca üst çubukta **Güncelleme var** görünür. **Ayarlar → Güncelleme → Güncelle ve yeniden başlat** o bilgisayara uygun paketi indirir, uygulamayı kapatıp yenisini kurar ve yeniden açar; veriler ve ayarlar değişmez. Uygulama açılışta ve 6 saatte bir GitHub'a bakar; **Otomatik denetle** kapatılırsa hiç bağlanmaz. Senkron açıksa diğer bilgisayarın sürümü de orada yazar.
+
 ### İki bilgisayar: Google Drive senkronu
 
 İki bilgisayarda da **Google Drive masaüstü uygulaması** aynı hesapla açık olsun. Challenge 30'da **Ayarlar → Senkron · Google Drive → Google Drive'a bağla**. İlk bağlanan bilgisayar verilerini `Drive'ım/Challenge30 Senkron` klasörüne koyar; ikinci bilgisayar açılınca bu klasörü bulur ve aynı verileri kullanmayı önerir.
@@ -32,7 +36,7 @@ Verilerin kendi bilgisayarında (Windows: `%LOCALAPPDATA%\Challenge30`, Mac: `~/
 
 ## Kaynak koddan derleme
 
-Güncel sürüm **1.8.0**'dır. Sürüm etiketi (`v1.8.0` gibi) GitHub'a gönderildiğinde `.github/workflows/derle.yml` Windows ve Mac paketlerini kendisi derleyip Release'e koyar. Bu kaynak klasöründe `kontrol.cmd` bütün testleri çalıştırıp ekran görüntülerini alır; `derle.cmd` testlerden sonra Windows uygulamasını `dist\Challenge30\Challenge30.exe` olarak üretir, `%LOCALAPPDATA%\Programs\Challenge30` klasörüne kurar ve masaüstüne kısayol koyar. İkisi de çift tıklanarak çalışır; ilk seferde 64 bit Python 3.12 (python.org, `py` başlatıcısıyla) ve internet bağlantısı gerekir. **`Challenge30` klasörünü, içindeki `_internal` klasörüyle birlikte taşıyın veya dağıtın.** Tek başına `.exe` yeterli değildir. Bu paket bir klasör dağıtımıdır; kurulum sihirbazı ve kod imzası içermez. Kısayol oluşturabilirsiniz. Otomatik başlangıcı açmadan önce uygulama klasörünü kalıcı konumuna yerleştirin.
+Güncel sürüm **1.9.0**'dır. Sürüm etiketi (`v1.9.0` gibi) GitHub'a gönderildiğinde `.github/workflows/derle.yml` Windows ve Mac paketlerini kendisi derleyip Release'e koyar. Bu kaynak klasöründe `kontrol.cmd` bütün testleri çalıştırıp ekran görüntülerini alır; `derle.cmd` testlerden sonra Windows uygulamasını `dist\Challenge30\Challenge30.exe` olarak üretir, `%LOCALAPPDATA%\Programs\Challenge30` klasörüne kurar ve masaüstüne kısayol koyar. İkisi de çift tıklanarak çalışır; ilk seferde 64 bit Python 3.12 (python.org, `py` başlatıcısıyla) ve internet bağlantısı gerekir. **`Challenge30` klasörünü, içindeki `_internal` klasörüyle birlikte taşıyın veya dağıtın.** Tek başına `.exe` yeterli değildir. Bu paket bir klasör dağıtımıdır; kurulum sihirbazı ve kod imzası içermez. Kısayol oluşturabilirsiniz. Otomatik başlangıcı açmadan önce uygulama klasörünü kalıcı konumuna yerleştirin.
 
 Önceki sürümün verileri aynı `%LOCALAPPDATA%\Challenge30` klasöründen okunur. Sürüm 1.3.0 mevcut veritabanını sıfırlamaz ve eski sıfır süreli kayıtları temizlemez. Yeni boş oturumlar kaydedilmez; pozitif, bir saniyeden kısa çalışma korunur. Güncelleme öncesinde eski uygulamayı tepsi menüsündeki **Tamamen Kapat** ile kapatın.
 

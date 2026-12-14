@@ -1065,3 +1065,64 @@ def test_sync_panel_connects_publishes_and_blocks_a_second_running_timer(desktop
     assert window.timer.state == "idle" and asked and "Kodlama" in asked[0]
     other_repo.close()
     assert notices[-1][0] == "Senkron Açık"
+
+
+def wait_for(condition, seconds=5.0):
+    import time
+    from PySide6.QtCore import QCoreApplication
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        QCoreApplication.processEvents()
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_update_panel_finds_new_release_downloads_and_restarts(desktop, tmp_path, monkeypatch):
+    from challenge30 import updater
+    from challenge30.ui import update_ui
+    window, repo, clocks, notices = desktop
+    asked, launched, quits = [], [], []
+    monkeypatch.setattr(update_ui, "confirm", lambda *args: asked.append(args[2]) or True)
+    monkeypatch.setattr(update_ui, "info", lambda parent, title, text: notices.append((title, text)))
+    monkeypatch.setattr(updater, "check", lambda current: {
+        "latest": "9.9.9", "tag": "v9.9.9", "newer": True, "notes": "", "page": "",
+        "asset": {"name": "Challenge30-Windows.zip", "url": "https://example.invalid/w.zip", "size": 50 * 1048576}})
+    monkeypatch.setattr(updater, "download", lambda asset, folder, progress: (progress(5, 10), folder / "paket.zip")[1])
+    monkeypatch.setattr(updater, "prepare", lambda package, target, pid, work=None: ["betik", str(package), str(target), pid])
+    monkeypatch.setattr(updater, "launch", lambda command: launched.append(command))
+    monkeypatch.setattr(window, "quit_app", lambda: quits.append(True))
+    window._update_target = tmp_path / "kurulum"
+    window.show_page(4)
+    assert not window.update_install_button.isVisibleTo(window) and not window.update_chip.isVisibleTo(window)
+    window.check_updates(manual=True)
+    assert wait_for(lambda: window._update_job is None and window._update is not None)
+    assert window.update_install_button.isVisibleTo(window) and window.update_chip.isVisibleTo(window)
+    assert "9.9.9" in window.update_status.text()
+    window.start_update()
+    assert asked and "50 MB" in asked[0]
+    assert wait_for(lambda: launched)
+    assert launched[0][2] == str(tmp_path / "kurulum") and launched[0][3] == os.getpid()
+    assert "kuruluyor" in window.update_status.text()
+    assert wait_for(lambda: quits, 2)
+    # Otomatik denetim kapatılınca ayar saklanır.
+    window.update_auto.setChecked(False)
+    assert repo.get_setting("update_check") is False
+
+
+def test_update_check_failure_is_reported_only_when_asked(desktop, monkeypatch):
+    from challenge30 import updater
+    from challenge30.ui import update_ui
+    window, repo, clocks, notices = desktop
+    monkeypatch.setattr(update_ui, "info", lambda parent, title, text: notices.append((title, text)))
+
+    def offline(current):
+        raise OSError("ağ yok")
+    monkeypatch.setattr(updater, "check", offline)
+    window.check_updates(manual=False)
+    assert wait_for(lambda: window._update_job is None and window._update_checked is not None)
+    assert notices == [] and "ulaşılamadı" in window.update_status.text()
+    window.check_updates(manual=True)
+    assert wait_for(lambda: notices)
+    assert notices[-1][0] == "Güncelleme" and "ağ yok" in notices[-1][1]

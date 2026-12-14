@@ -1,0 +1,197 @@
+"""Uygulama içi güncelleme: GitHub Releases'ta yeni sürüm var mı, varsa indir ve yerine koy.
+
+Akış
+----
+1. :func:`check` en son Release'i okur (``releases/latest``), sürüm numarasını bu
+   kurulumla karşılaştırır ve bu bilgisayara uygun paketi seçer:
+   Windows → ``Challenge30-Windows.zip``, Apple Silicon Mac → ``Challenge30-Mac.zip``
+   (yoksa Intel paketi), Intel Mac → ``Challenge30-Mac-Intel.zip``.
+2. :func:`download` paketi geçici klasöre indirir; boyut ve ZIP bütünlüğü doğrulanır.
+3. :func:`prepare` küçük bir yardımcı betik yazar. Uygulama kapanınca betik eski
+   dosyaların yerine yenilerini koyar ve uygulamayı yeniden açar. Veriler
+   (``%LOCALAPPDATA%`` / ``~/Library/Application Support``) hiç değişmez.
+
+Yalnız paketlenmiş (PyInstaller) kurulum kendini günceller; kaynak koddan
+çalışırken :func:`install_target` ``None`` döndürür.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+from typing import Any, Callable
+
+REPO = "yunisnasibov/challange30"
+LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
+TIMEOUT = 15
+
+
+def parse_version(text: str) -> tuple[int, ...]:
+    """'v1.9.0' / '1.9' → (1, 9, 0). Sayı olmayan kısım yok sayılır."""
+    numbers = [int(part) for part in re.findall(r"\d+", str(text))[:3]]
+    while len(numbers) < 3:
+        numbers.append(0)
+    return tuple(numbers)
+
+
+def asset_names(system: str | None = None, machine: str | None = None) -> list[str]:
+    """Bu bilgisayar için uygun paket adları, tercih sırasıyla."""
+    system = system or ("Darwin" if sys.platform == "darwin" else platform.system())
+    machine = (machine or platform.machine() or "").lower()
+    if system == "Windows":
+        return ["Challenge30-Windows.zip"]
+    if system == "Darwin":
+        if machine in ("arm64", "aarch64"):
+            return ["Challenge30-Mac.zip", "Challenge30-Mac-Intel.zip"]   # Intel paketi Rosetta ile çalışır
+        return ["Challenge30-Mac-Intel.zip"]
+    return []
+
+
+def _fetch_json(url: str) -> dict:
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                                   "User-Agent": "Challenge30-guncelleme"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def check(current: str, fetch: Callable[[str], dict] = _fetch_json,
+          names: list[str] | None = None) -> dict[str, Any]:
+    """En son sürümü sorar. Dönen sözlük:
+
+    ``latest`` (sürüm metni), ``newer`` (bu kurulumdan yeni mi), ``asset`` (indirilecek
+    paket: name, url, size; uygun paket yoksa None), ``notes``, ``page``.
+    """
+    release = fetch(LATEST_URL)
+    tag = str(release.get("tag_name") or "")
+    latest = ".".join(str(n) for n in parse_version(tag))
+    assets = {a.get("name"): a for a in release.get("assets") or [] if isinstance(a, dict)}
+    chosen = None
+    for name in names if names is not None else asset_names():
+        if name in assets and assets[name].get("browser_download_url"):
+            item = assets[name]
+            chosen = {"name": name, "url": item["browser_download_url"], "size": int(item.get("size") or 0)}
+            break
+    return {"latest": latest, "tag": tag, "newer": parse_version(tag) > parse_version(current),
+            "asset": chosen, "notes": str(release.get("body") or ""), "page": release.get("html_url") or RELEASES_PAGE}
+
+
+def download(asset: dict, folder: Path, progress: Callable[[int, int], None] | None = None,
+             opener: Callable[..., Any] = urllib.request.urlopen) -> Path:
+    """Paketi indirir, boyutunu ve ZIP bütünlüğünü doğrular."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / asset["name"]
+    request = urllib.request.Request(asset["url"], headers={"User-Agent": "Challenge30-guncelleme"})
+    received = 0
+    expected = int(asset.get("size") or 0)
+    with opener(request, timeout=60) as response, open(target, "wb") as handle:
+        while True:
+            chunk = response.read(1 << 16)
+            if not chunk:
+                break
+            handle.write(chunk)
+            received += len(chunk)
+            if progress:
+                progress(received, expected)
+    if expected and received != expected:
+        raise ValueError(f"İndirme eksik kaldı ({received} / {expected} bayt).")
+    with zipfile.ZipFile(target) as archive:
+        broken = archive.testzip()
+        if broken:
+            raise ValueError(f"İndirilen pakette bozuk dosya var: {broken}")
+    return target
+
+
+def install_target(executable: str | None = None, frozen: bool | None = None,
+                   system: str | None = None) -> Path | None:
+    """Yerine konacak kurulum: Windows'ta exe'nin klasörü, Mac'te .app paketi."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    if not frozen:
+        return None
+    executable = Path(executable or sys.executable)
+    system = system or ("Darwin" if sys.platform == "darwin" else platform.system())
+    if system == "Darwin":
+        app = executable.parents[2]
+        return app if app.suffix == ".app" else None
+    folder = executable.parent
+    return folder if (folder / "_internal").is_dir() or system != "Windows" else None
+
+
+def prepare(package: Path, target: Path, pid: int, work: Path | None = None,
+            system: str | None = None) -> list[str]:
+    """Yerine koyma betiğini yazar; çalıştırılacak komutu döndürür (uygulama kapanınca iş görür)."""
+    system = system or ("Darwin" if sys.platform == "darwin" else platform.system())
+    work = Path(work or tempfile.mkdtemp(prefix="challenge30-guncelleme-"))
+    work.mkdir(parents=True, exist_ok=True)
+    log = work / "guncelleme.log"
+    if system == "Windows":
+        unpacked = work / "yeni"
+        with zipfile.ZipFile(package) as archive:
+            archive.extractall(unpacked)
+        source = unpacked / "Challenge30"
+        if not (source / "Challenge30.exe").is_file():
+            raise ValueError("Pakette Challenge30.exe bulunamadı.")
+        script = work / "guncelle.cmd"
+        script.write_text("\r\n".join([
+            "@echo off",
+            "setlocal",
+            f'set "LOG={log}"',
+            "echo Challenge 30 guncellemesi > \"%LOG%\"",
+            ":bekle",
+            f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
+            "if not errorlevel 1 (",
+            "  timeout /t 1 /nobreak >nul",
+            "  goto bekle",
+            ")",
+            # /MIR: kurulum klasörü yeni paketin aynısı olur (yalnız uygulama dosyaları; veriler başka yerde).
+            f'robocopy "{source}" "{target}" /MIR /R:5 /W:1 /NP >> "%LOG%" 2>&1',
+            "if errorlevel 8 (echo HATA >> \"%LOG%\") else (echo BASARILI >> \"%LOG%\")",
+            f'start "" "{target / "Challenge30.exe"}"',
+            "exit /b 0",
+        ]) + "\r\n", encoding="utf-8")
+        return ["cmd.exe", "/c", str(script)]
+    if system == "Darwin":
+        script = work / "guncelle.sh"
+        script.write_text("\n".join([
+            "#!/bin/sh",
+            f'LOG="{log}"',
+            'echo "Challenge 30 guncellemesi" > "$LOG"',
+            f"while kill -0 {pid} 2>/dev/null; do sleep 1; done",
+            f'/usr/bin/ditto -x -k "{package}" "{work}/yeni" >> "$LOG" 2>&1 || exit 1',
+            f'[ -d "{work}/yeni/Challenge30.app" ] || {{ echo "HATA: paket bos" >> "$LOG"; exit 1; }}',
+            f'rm -rf "{target}.eski"',
+            f'mv "{target}" "{target}.eski" && mv "{work}/yeni/Challenge30.app" "{target}" '
+            f'&& rm -rf "{target}.eski" && echo BASARILI >> "$LOG" '
+            f'|| {{ mv "{target}.eski" "{target}"; echo HATA >> "$LOG"; }}',
+            f'/usr/bin/xattr -dr com.apple.quarantine "{target}" 2>/dev/null',
+            f'/usr/bin/open "{target}"',
+        ]) + "\n", encoding="utf-8")
+        script.chmod(0o755)
+        return ["/bin/sh", str(script)]
+    raise ValueError("Bu sistemde uygulama içi güncelleme yok.")
+
+
+def launch(command: list[str]) -> None:
+    """Betiği uygulamadan bağımsız başlatır (uygulama kapanınca çalışmaya devam eder)."""
+    if os.name == "nt":
+        flags = 0x00000008 | 0x00000200 | 0x08000000      # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
+        subprocess.Popen(command, creationflags=flags, close_fds=True)
+    else:
+        subprocess.Popen(command, start_new_session=True, close_fds=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def cleanup_old(folder: Path | None = None) -> None:
+    """Önceki güncellemelerden kalan geçici klasörleri temizler."""
+    root = Path(folder or tempfile.gettempdir())
+    for path in root.glob("challenge30-guncelleme-*"):
+        shutil.rmtree(path, ignore_errors=True)

@@ -17,6 +17,7 @@ from ..reports import StatsService,completion_percent,is_complete
 from ..backups import BackupService
 from .planner_ui import PlannerMixin
 from .sync_ui import SyncMixin
+from .update_ui import UpdateMixin
 from ..timer import TimerEngine
 from .. import __version__
 from ..integrations import asset_path,set_windows_startup,grouped_sessions,startup_title,IS_MAC
@@ -129,13 +130,13 @@ class PowerFilter(QAbstractNativeEventFilter):
             except Exception:LOGGER.exception('Güç olayı işlenemedi')
         return False,0
 
-class MainWindow(QMainWindow,PlannerMixin,SyncMixin):
-    def __init__(self,repo,tray_start=False,sync=None):
+class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
+    def __init__(self,repo,tray_start=False,sync=None,auto_update=None):
         super().__init__(); self.repo=repo; self.workday=WorkdayService(repo); self.stats=StatsService(repo)
         self.timer=TimerEngine(repo); self.backups=BackupService(repo); self.pool=QThreadPool.globalInstance()
         self._tasks=[]; self._report_tasks=[]; self._report_generation=0; self._history_tasks=[]; self._history_generation=0; self._quitting=False; self._tick_count=0; self._notified=set(); self._end_notified=None;self._timer_fault=None
         self._card_live={};self._maintenance_day=None;self._maintenance_due=True;self._maintenance_retry=0.0;self._tray_tip='Challenge 30'
-        self.sync=None;self._remote_timer=None;self._takeover=None;self._goal_cards={};self._climb=None;self.mini=None;self._hidden_to_tray=False;self._mini_enabled=True
+        self.sync=None;self._remote_timer=None;self._takeover=None;self._update=None;self._update_job=None;self._update_target=None;self._goal_cards={};self._climb=None;self.mini=None;self._hidden_to_tray=False;self._mini_enabled=True
         self.setWindowTitle('Challenge 30'); self.setWindowIcon(QIcon(str(asset_path('icon.svg'))))
         self.resize(1500,960); self.setMinimumSize(960,600)
         self._signatures={};self._celebrated=set();self._celebration_ready=False
@@ -156,6 +157,8 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin):
             self.nav_group.addButton(b,index); nav.addWidget(b)
         self.nav_group.button(0).setChecked(True); nav.addStretch()
         self.side_day=label('','muted'); self.side_day.hide(); nav.addWidget(self.side_day)
+        # Yeni sürüm çıkınca görünür; tıklayınca Ayarlar'daki Güncelleme paneline gider.
+        self.update_chip=button('Güncelleme var',lambda checked=False:self.show_page(4));self.update_chip.setObjectName('primary');self.update_chip.setVisible(False);nav.addWidget(self.update_chip)
         self.streak_label=label('','badge'); nav.addWidget(self.streak_label); shell.addWidget(topbar)
         shell.addWidget(self.stack,1)
         self.build_dashboard(); self.build_challenges(); self.build_stats(); self.build_history(); self.build_settings(); self.build_accounts(); self.build_tasks()
@@ -169,6 +172,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin):
         self.pulse=QTimer(self); self.pulse.setInterval(1000); self.pulse.timeout.connect(self.tick); self.pulse.start()
         self.background_backup()
         self.init_sync(sync)
+        self.init_updates(auto_update)
         QTimer.singleShot(3000,self.check_task_reminders)
         if recovery and recovery.get('was_running'):
             ended='Zamanlayıcı duraklatıldı.' if self.timer.state=='paused' else 'Oturum önceki güne ait olduğu için kapatıldı; bugün sayaç sıfırdan başlar.'
@@ -993,6 +997,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin):
         self.load_break_settings()
         l.addSpacing(8);self.settings_status=label('Değişiklikler kendiliğinden kaydedilir.','rowhint');l.addWidget(self.settings_status);left.addWidget(f)
         self.build_sync_panel(right)
+        self.build_update_panel(right)
         f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(0);l.addWidget(label('Kayıtlar','subtitle'));l.addSpacing(6)
         history=button('Aç  ›',lambda checked=False:self.show_page(3));history.setMinimumWidth(92)
         self.setting_row(l,'Geçmiş oturumlar','Kaydedilen bütün çalışma oturumlarını gör, düzelt, sil ya da elle kayıt ekle.',history,True)
