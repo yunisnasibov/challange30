@@ -1,2 +1,2 @@
 """Challenge 30 — Türkçe çevrimdışı masaüstü uygulaması."""
-__version__ = "1.9.1"
+__version__ = "1.9.2"
