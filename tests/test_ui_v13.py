@@ -1028,6 +1028,7 @@ def test_banner_small_fall_is_a_note_not_an_overlapping_ring(qt_app):
 
 
 def test_sync_panel_connects_publishes_and_blocks_a_second_running_timer(desktop, tmp_path, monkeypatch):
+    from challenge30.database import Repository
     from challenge30.sync import FOLDER_NAME, SyncEngine
     from challenge30.ui import sync_ui
     window, repo, clocks, notices = desktop
