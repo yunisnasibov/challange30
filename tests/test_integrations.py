@@ -45,6 +45,7 @@ def registry(monkeypatch):
     fake = FakeRegistry()
     monkeypatch.setitem(sys.modules, "winreg", fake)
     monkeypatch.setattr(integrations, "os", SimpleNamespace(name="nt", environ={}))
+    monkeypatch.setattr(integrations, "IS_MAC", False)              # Mac'te çalışan testte de Windows yolu
     return fake
 
 
