@@ -6,6 +6,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Paketlerin konacağı sürüm etiketi (ör. v1.8.0)"
+        required: true
 
 permissions:
   contents: write
@@ -38,7 +42,19 @@ jobs:
           path: Challenge30-Windows.zip
 
   mac:
-    runs-on: macos-latest      # Apple Silicon (M1/M2/M3)
+    # Apple Silicon makineleri bazen dolu olur; Intel paketi de M1/M2/M3'te (Rosetta ile) çalışır.
+    # Biri sıra bulamazsa diğeri yine Release'e girer.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            zip: Challenge30-Mac.zip
+          - runner: macos-15-intel
+            zip: Challenge30-Mac-Intel.zip
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,14 +71,14 @@ jobs:
           codesign --force --deep --sign - dist/Challenge30.app
           QT_QPA_PLATFORM=offscreen dist/Challenge30.app/Contents/MacOS/Challenge30 --data-dir "$RUNNER_TEMP/smoke" --smoke-test
       - name: Paketle
-        run: ditto -c -k --keepParent dist/Challenge30.app Challenge30-Mac.zip
+        run: ditto -c -k --keepParent dist/Challenge30.app ${{ matrix.zip }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
-          path: Challenge30-Mac.zip
+          name: ${{ matrix.runner }}
+          path: ${{ matrix.zip }}
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && needs.windows.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
@@ -71,11 +87,14 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
             Challenge30-Windows.zip
             Challenge30-Mac.zip
+            Challenge30-Mac-Intel.zip
+          fail_on_unmatched_files: false
           make_latest: true
           body: |
             **Windows:** Challenge30-Windows.zip → ayıkla → `Challenge30.exe`.
-            **Mac (Apple Silicon):** Challenge30-Mac.zip → aç → `Challenge30.app`'i Uygulamalar'a sürükle. İmzasız olduğu için ilk açılışta: Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de Aç".
+            **Mac (Apple Silicon):** Challenge30-Mac.zip (yoksa Challenge30-Mac-Intel.zip; M1/M2/M3'te Rosetta ile çalışır) → aç → `Challenge30.app`'i Uygulamalar'a sürükle. İmzasız olduğu için ilk açılışta: Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de Aç".
             Ayrıntılar README'de.
