@@ -176,3 +176,34 @@ def test_unclean_exit_publishes_on_next_start_and_clean_exit_does_not(world, tmp
     again.state["clean_exit"] = False; again._save_state()
     third = SyncEngine(win, wsync.data_dir, "1.8.0", now=clock)
     assert third.dirty() and third.device_id == wsync.device_id
+
+
+def test_first_computer_publishes_even_without_new_changes(world):
+    (win, wsync), (mac, msync) = world[0].values()
+    drive, clock = world[1], world[2]
+    wsync.connect(drive)
+    assert not wsync.dirty()
+    assert wsync.poll()["published"] == 1
+    clock.tick()
+    assert wsync.poll()["published"] is None
+    # İkinci bilgisayar boşken ilk gönderen olmaz: önce karşıdakini alır.
+    msync.connect(drive)
+    clock.tick()
+    result = msync.poll()
+    assert result["adopted"] and result["published"] is None and msync.gen == 1
+
+
+def test_new_computer_waits_while_the_other_copy_is_still_downloading(world):
+    (win, wsync), (mac, msync) = world[0].values()
+    drive, clock = world[1], world[2]
+    wsync.connect(drive); wsync.poll()
+    copy = drive / FOLDER_NAME / "cihazlar" / f"{wsync.device_id}.sqlite3"
+    copy.rename(copy.with_suffix(".bekle"))                     # Drive henüz indirmedi
+    msync.connect(drive)
+    mac.set_setting("cutoff", "05:00")                           # Mac'te değişiklik de olsa
+    clock.tick()
+    result = msync.poll(force_publish=True)
+    assert result["published"] is None and result["adopted"] is None and msync.gen == 0
+    copy.with_suffix(".bekle").rename(copy)
+    clock.tick()
+    assert msync.poll()["adopted"] and msync.gen == 1

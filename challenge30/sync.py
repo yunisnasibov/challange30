@@ -442,7 +442,12 @@ class SyncEngine:
                 seen_mine = int(remote.get("base_gen") or 0) >= int(self.state.get("own_gen") or 0)
                 result["adopted"] = self.adopt(remote, merge=self.dirty() or not seen_mine)
             now = self.now()
-            if self.dirty() and (force_publish or not running or self._last_publish is None
+            # İlk bağlanan bilgisayar (Drive'da henüz kopya yok) değişiklik olmasa da gönderir.
+            first = self.gen == 0 and remote is None and not self.remote_states()
+            # Drive'da başka cihaz var ama kopyası henüz inmediyse bu bilgisayar hiç gönderilmemiş verisini
+            # "en yeni" diye koymaz: önce karşıdakini bekler.
+            waiting = self.gen == 0 and remote is None and bool(self.remote_states())
+            if (self.dirty() or first) and not waiting and (force_publish or not running or self._last_publish is None
                                  or now - self._last_publish >= timedelta(seconds=RUNNING_PUBLISH_SECONDS)):
                 result["published"] = self.publish(timer)
             elif self._last_heartbeat is None or now - self._last_heartbeat >= timedelta(seconds=HEARTBEAT_SECONDS):
