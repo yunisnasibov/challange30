@@ -112,7 +112,13 @@ def main(argv=None):
         from .upgrades import apply_plan_rule
         apply_plan_rule(repo)
         from .ui.main_window import MainWindow
-        window=MainWindow(repo,args.tray);fit_to_screen(window)
+        from .sync import SyncEngine
+        from . import __version__
+        # Duman testi gerçek Drive klasörüne dokunmaz.
+        try:sync=None if args.smoke_test else SyncEngine(repo,data,__version__)
+        except Exception:
+            logging.exception('Senkron başlatılamadı');sync=None
+        window=MainWindow(repo,args.tray,sync);fit_to_screen(window)
         if not args.tray or args.smoke_test or not QSystemTrayIcon.isSystemTrayAvailable():window.show()
         def connect():
             client=server.nextPendingConnection()
@@ -121,7 +127,10 @@ def main(argv=None):
         server.newConnection.connect(connect)
         def save_exit():
             if repo is not None:
-                window.timer.pause(); window.pool.waitForDone(); repo.close()
+                window.timer.pause()
+                try:window.sync_shutdown()
+                except Exception:logging.exception('Kapanışta senkron yapılamadı')
+                window.pool.waitForDone(); repo.close()
         app.aboutToQuit.connect(save_exit)
         if args.screenshot:
             def capture():

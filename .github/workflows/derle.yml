@@ -1,0 +1,81 @@
+# Sürüm etiketi (ör. v1.8.0) gönderilince Windows ve Mac paketlerini derler ve
+# GitHub Release'e Challenge30-Windows.zip ile Challenge30-Mac.zip olarak koyar.
+name: Paketleri derle
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bağımlılıklar
+        run: python -m pip install -r requirements-lock.txt
+      - name: Testler
+        run: python -m pytest -q -p no:cacheprovider --ignore=tests/test_ui.py --ignore=tests/test_ui_v13.py --ignore=tests/test_app.py
+      - name: Derle
+        run: python -m PyInstaller --noconfirm --clean Challenge30.spec
+      - name: Açılış denemesi
+        run: dist\Challenge30\Challenge30.exe --data-dir "$env:RUNNER_TEMP\smoke" --smoke-test
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Paketle
+        run: |
+          Copy-Item README.md dist\Challenge30\
+          python scripts/paketle.py dist/Challenge30 Challenge30-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Challenge30-Windows.zip
+
+  mac:
+    runs-on: macos-14          # Apple Silicon (M1/M2/M3)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bağımlılıklar
+        run: python -m pip install -r requirements.txt pyinstaller pytest pillow
+      - name: Testler
+        run: python -m pytest -q -p no:cacheprovider --ignore=tests/test_ui.py --ignore=tests/test_ui_v13.py --ignore=tests/test_app.py
+      - name: Derle
+        run: python -m PyInstaller --noconfirm --clean Challenge30.spec
+      - name: İmza (ad-hoc) ve açılış denemesi
+        run: |
+          codesign --force --deep --sign - dist/Challenge30.app
+          QT_QPA_PLATFORM=offscreen dist/Challenge30.app/Contents/MacOS/Challenge30 --data-dir "$RUNNER_TEMP/smoke" --smoke-test
+      - name: Paketle
+        run: ditto -c -k --keepParent dist/Challenge30.app Challenge30-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: Challenge30-Mac.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Challenge30-Windows.zip
+            Challenge30-Mac.zip
+          make_latest: true
+          body: |
+            **Windows:** Challenge30-Windows.zip → ayıkla → `Challenge30.exe`.
+            **Mac (Apple Silicon):** Challenge30-Mac.zip → aç → `Challenge30.app`'i Uygulamalar'a sürükle. İmzasız olduğu için ilk açılışta: Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de Aç".
+            Ayrıntılar README'de.

@@ -147,6 +147,8 @@ class TimerEngine:
             "saved_at": saved_at.isoformat() if saved_at else None,
             "last_reason": self._last_reason,
             "session_day": self._session_day.isoformat() if self._session_day else None,
+            # Senkronda zamanlayıcı tek bilgisayara aittir.
+            "device": getattr(self.repo, "device_id", None),
         }
 
     def _commit(self, state: str, *, clear: bool = False) -> None:
@@ -403,6 +405,22 @@ class TimerEngine:
                 return None
             return self._interrupt("system_suspend")
 
+    def owns(self, saved: Any) -> bool:
+        """Kayıtlı zamanlayıcı bu bilgisayara mı ait (cihaz yazılmamışsa evet)."""
+        mine = getattr(self.repo, "device_id", None)
+        owner = saved.get("device") if isinstance(saved, dict) else None
+        return not (mine and owner and owner != mine)
+
+    def after_sync(self) -> None:
+        """Veri karşı bilgisayardan alındı: bize ait olmayan duraklatılmış oturum bırakılır."""
+        with self._lock:
+            if self._state == "running":
+                return
+            saved = self.repo.load_timer_state()
+            if self._state == "paused" and (not saved or not self.owns(saved)
+                                             or saved.get("session_key") != self._session_key):
+                self._reset()
+
     def shutdown(self) -> None:
         """Flush actual elapsed work before a deliberate application exit."""
         self.pause()
@@ -414,6 +432,10 @@ class TimerEngine:
                 return None
             saved = self.repo.load_timer_state()
             if not saved:
+                self._recovery_checked = True
+                return None
+            if not self.owns(saved):
+                # Başka bir bilgisayarın zamanlayıcısı (senkronla geldi): ona dokunulmaz.
                 self._recovery_checked = True
                 return None
             try:

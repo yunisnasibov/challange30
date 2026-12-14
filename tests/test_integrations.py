@@ -108,8 +108,25 @@ def test_data_directory_uses_local_appdata_and_creates_application_folder(tmp_pa
     assert integrations.data_directory() == result
 
 
-def test_non_windows_rejects_startup_enable_in_turkish(monkeypatch):
+def test_linux_rejects_startup_enable_in_turkish(monkeypatch):
     monkeypatch.setattr(integrations, "os", SimpleNamespace(name="posix", environ={}))
-    with pytest.raises(ValueError, match="yalnızca Windows"):
+    monkeypatch.setattr(integrations, "IS_MAC", False)
+    with pytest.raises(ValueError, match="bu sistemde"):
         integrations.set_windows_startup(True)
     integrations.set_windows_startup(False)
+
+
+def test_mac_login_start_writes_and_removes_a_launch_agent(monkeypatch, tmp_path):
+    import plistlib
+    agent = tmp_path / "LaunchAgents" / "com.challenge30.app.plist"
+    monkeypatch.setattr(integrations, "IS_MAC", True)
+    monkeypatch.setattr(integrations, "MAC_AGENT", agent)
+    monkeypatch.setattr(integrations.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(integrations.sys, "executable", "/Applications/Challenge30.app/Contents/MacOS/Challenge30")
+    integrations.set_windows_startup(True)
+    with open(agent, "rb") as handle:
+        plist = plistlib.load(handle)
+    assert plist["ProgramArguments"] == ["/Applications/Challenge30.app/Contents/MacOS/Challenge30", "--tray"]
+    assert plist["RunAtLoad"] is True and integrations.startup_title() == "Mac açılınca başlat"
+    integrations.set_windows_startup(False)
+    assert not agent.exists()

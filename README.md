@@ -1,6 +1,6 @@
 # Challenge 30
 
-Windows 11 için Türkçe, çevrimdışı çalışan 30 günlük hedef takip uygulaması. Süre, sayfa, adet ve tamamlandı kutusu hedeflerini; odak zamanlayıcısını, çalışma günlerini, geçmiş kayıtları ve raporları aynı masaüstü arayüzünde yönetir. Çalışma verileri yerel SQLite dosyasında tutulur; uygulamanın kullanımı hesap veya internet bağlantısı gerektirmez.
+Windows ve Mac (Apple Silicon) için Türkçe, çevrimdışı çalışan 30 günlük hedef takip uygulaması. İstersen iki bilgisayar Google Drive üzerinden aynı verilerle çalışır. Süre, sayfa, adet ve tamamlandı kutusu hedeflerini; odak zamanlayıcısını, çalışma günlerini, geçmiş kayıtları ve raporları aynı masaüstü arayüzünde yönetir. Çalışma verileri yerel SQLite dosyasında tutulur; uygulamanın kullanımı hesap veya internet bağlantısı gerektirmez.
 
 ## İndir ve kullan
 
@@ -12,13 +12,27 @@ Python ya da başka bir şey kurman gerekmez. Windows 11'de denendi; 64 bit Wind
 4. Masaüstü kısayolu için: `Challenge30.exe`'ye sağ tıkla → **Diğer seçenekleri göster → Gönder → Masaüstü (kısayol oluştur)**.
 5. İlk açılışta dört örnek hedef gelir (Trading, Kodlama, İngilizce, Kitap Okuma). **Hedefler** sayfasından bunları kendine göre düzenleyebilir ya da arşivleyebilirsin. Tamamen boş başlamak istersen **Ayarlar → Her Şeyi Sıfırla**'yı kullan. Yeni hedefleri **+ Hedef Ekle** ile eklersin: süre, sayfa, adet ya da "yapıldı" kutusu.
 
-Verilerin yalnızca kendi bilgisayarında, `%LOCALAPPDATA%\Challenge30` klasöründe durur; kimseyle paylaşılmaz. Ayarlar sayfasından yedek alabilir ve CSV olarak dışa aktarabilirsin.
+### Mac (M1/M2/M3)
+
+1. **[Challenge30-Mac.zip](https://github.com/yunisnasibov/challange30/releases/latest/download/Challenge30-Mac.zip)** dosyasını indir ve aç; çıkan `Challenge30.app`'i **Uygulamalar** klasörüne sürükle.
+2. Uygulama imzasız olduğu için ilk açılışta macOS engeller: **Sistem Ayarları → Gizlilik ve Güvenlik → "Yine de Aç"**, sonra tekrar aç. Bu yalnız ilk seferde gerekir.
+3. Pencereyi kapatınca uygulama menü çubuğunda çalışmaya devam eder; tamamen kapatmak için menü çubuğu simgesinden **Tamamen Kapat**.
+
+### İki bilgisayar: Google Drive senkronu
+
+İki bilgisayarda da **Google Drive masaüstü uygulaması** aynı hesapla açık olsun. Challenge 30'da **Ayarlar → Senkron · Google Drive → Google Drive'a bağla**. İlk bağlanan bilgisayar verilerini `Drive'ım/Challenge30 Senkron` klasörüne koyar; ikinci bilgisayar açılınca bu klasörü bulur ve aynı verileri kullanmayı önerir.
+
+- Her bilgisayar kendi kopyasını yazar; diğeri değişiklikleri 15 saniyede bir kontrol edip alır. Hedefler, kayıtlar, görevler ve ayarlar aynı kalır (açılışta başlatma ve yedek klasörü her bilgisayara özeldir).
+- Zamanlayıcı aynı anda yalnız bir bilgisayarda çalışır. Diğerinde başlatmak istersen "Buraya al" sorulur; ilk bilgisayardaki oturum kaydedilip durdurulur.
+- İki bilgisayar birbirini görmeden (ör. internet yokken) çalıştıysa, çalışma süreleri, elle girilen ilerlemeler, haftalık hedef günleri ve yeni görevler birleştirilir; aynı süre iki kez sayılmaz. Her almadan önce bilgisayarın kendi verisinin yedeği `yedekler/senkron` klasörüne konur.
+
+Verilerin kendi bilgisayarında (Windows: `%LOCALAPPDATA%\Challenge30`, Mac: `~/Library/Application Support/Challenge30`) ve senkron açıksa yalnız senin Google Drive'ında durur; kimseyle paylaşılmaz. Ayarlar sayfasından yedek alabilir ve CSV olarak dışa aktarabilirsin.
 
 **Güncellemek için:** uygulamayı sağ alttaki tepsi simgesinden **Tamamen Kapat**, yeni ZIP'i aynı klasörün üzerine ayıkla (dosyaların üzerine yaz). Hedeflerin ve kayıtların silinmez.
 
 ## Kaynak koddan derleme
 
-Güncel sürüm **1.7.5**'dır. Bu kaynak klasöründe `kontrol.cmd` bütün testleri çalıştırıp ekran görüntülerini alır; `derle.cmd` testlerden sonra Windows uygulamasını `dist\Challenge30\Challenge30.exe` olarak üretir, `%LOCALAPPDATA%\Programs\Challenge30` klasörüne kurar ve masaüstüne kısayol koyar. İkisi de çift tıklanarak çalışır; ilk seferde 64 bit Python 3.12 (python.org, `py` başlatıcısıyla) ve internet bağlantısı gerekir. **`Challenge30` klasörünü, içindeki `_internal` klasörüyle birlikte taşıyın veya dağıtın.** Tek başına `.exe` yeterli değildir. Bu paket bir klasör dağıtımıdır; kurulum sihirbazı ve kod imzası içermez. Kısayol oluşturabilirsiniz. Otomatik başlangıcı açmadan önce uygulama klasörünü kalıcı konumuna yerleştirin.
+Güncel sürüm **1.8.0**'dır. Sürüm etiketi (`v1.8.0` gibi) GitHub'a gönderildiğinde `.github/workflows/derle.yml` Windows ve Mac paketlerini kendisi derleyip Release'e koyar. Bu kaynak klasöründe `kontrol.cmd` bütün testleri çalıştırıp ekran görüntülerini alır; `derle.cmd` testlerden sonra Windows uygulamasını `dist\Challenge30\Challenge30.exe` olarak üretir, `%LOCALAPPDATA%\Programs\Challenge30` klasörüne kurar ve masaüstüne kısayol koyar. İkisi de çift tıklanarak çalışır; ilk seferde 64 bit Python 3.12 (python.org, `py` başlatıcısıyla) ve internet bağlantısı gerekir. **`Challenge30` klasörünü, içindeki `_internal` klasörüyle birlikte taşıyın veya dağıtın.** Tek başına `.exe` yeterli değildir. Bu paket bir klasör dağıtımıdır; kurulum sihirbazı ve kod imzası içermez. Kısayol oluşturabilirsiniz. Otomatik başlangıcı açmadan önce uygulama klasörünü kalıcı konumuna yerleştirin.
 
 Önceki sürümün verileri aynı `%LOCALAPPDATA%\Challenge30` klasöründen okunur. Sürüm 1.3.0 mevcut veritabanını sıfırlamaz ve eski sıfır süreli kayıtları temizlemez. Yeni boş oturumlar kaydedilmez; pozitif, bir saniyeden kısa çalışma korunur. Güncelleme öncesinde eski uygulamayı tepsi menüsündeki **Tamamen Kapat** ile kapatın.
 

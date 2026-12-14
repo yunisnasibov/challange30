@@ -16,9 +16,10 @@ from ..domain import WorkdayService
 from ..reports import StatsService,completion_percent,is_complete
 from ..backups import BackupService
 from .planner_ui import PlannerMixin
+from .sync_ui import SyncMixin
 from ..timer import TimerEngine
 from .. import __version__
-from ..integrations import asset_path,set_windows_startup,grouped_sessions
+from ..integrations import asset_path,set_windows_startup,grouped_sessions,startup_title,IS_MAC
 from .theme import (Landscape,ScenicPanel,CompactNumberBox,label,button,panel,duration,amount,percentage,nav_icon,COLORS,
     whole_percent,shown_percent,shown_amount,hours_text,dot_icon,short_hours,steps_text,step_place)
 from .dialogs import ChallengeDialog,DayDialog,confirm,info,qdate,pydate
@@ -118,20 +119,23 @@ class PowerFilter(QAbstractNativeEventFilter):
             try:
                 from ctypes import wintypes
                 msg=ctypes.cast(int(message),ctypes.POINTER(wintypes.MSG)).contents
-                if msg.message==0x218 and msg.wParam==4:self.window.timer.suspend()
+                if msg.message==0x218 and msg.wParam==4:
+                    self.window.timer.suspend()
+                    try:self.window.sync_step(force=True)
+                    except Exception:LOGGER.exception('Uyku öncesi senkron yapılamadı')
                 # Windows kapanıyor ya da oturum kapanıyor: hiçbir şeye basılmasa da her şey hemen yazılır.
                 elif msg.message==0x11:self.window.save_now()
                 elif msg.message==0x16 and msg.wParam:self.window.session_ending()
             except Exception:LOGGER.exception('Güç olayı işlenemedi')
         return False,0
 
-class MainWindow(QMainWindow,PlannerMixin):
-    def __init__(self,repo,tray_start=False):
+class MainWindow(QMainWindow,PlannerMixin,SyncMixin):
+    def __init__(self,repo,tray_start=False,sync=None):
         super().__init__(); self.repo=repo; self.workday=WorkdayService(repo); self.stats=StatsService(repo)
         self.timer=TimerEngine(repo); self.backups=BackupService(repo); self.pool=QThreadPool.globalInstance()
         self._tasks=[]; self._report_tasks=[]; self._report_generation=0; self._history_tasks=[]; self._history_generation=0; self._quitting=False; self._tick_count=0; self._notified=set(); self._end_notified=None;self._timer_fault=None
         self._card_live={};self._maintenance_day=None;self._maintenance_due=True;self._maintenance_retry=0.0;self._tray_tip='Challenge 30'
-        self._goal_cards={};self._climb=None;self.mini=None;self._hidden_to_tray=False;self._mini_enabled=True
+        self.sync=None;self._remote_timer=None;self._takeover=None;self._goal_cards={};self._climb=None;self.mini=None;self._hidden_to_tray=False;self._mini_enabled=True
         self.setWindowTitle('Challenge 30'); self.setWindowIcon(QIcon(str(asset_path('icon.svg'))))
         self.resize(1500,960); self.setMinimumSize(960,600)
         self._signatures={};self._celebrated=set();self._celebration_ready=False
@@ -164,6 +168,7 @@ class MainWindow(QMainWindow,PlannerMixin):
         recovery=self.timer.recover(); self.refresh(); self._celebration_ready=True
         self.pulse=QTimer(self); self.pulse.setInterval(1000); self.pulse.timeout.connect(self.tick); self.pulse.start()
         self.background_backup()
+        self.init_sync(sync)
         QTimer.singleShot(3000,self.check_task_reminders)
         if recovery and recovery.get('was_running'):
             ended='Zamanlayıcı duraklatıldı.' if self.timer.state=='paused' else 'Oturum önceki güne ait olduğu için kapatıldı; bugün sayaç sıfırdan başlar.'
@@ -970,8 +975,8 @@ class MainWindow(QMainWindow,PlannerMixin):
         f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(0);l.addWidget(label('Çalışma düzeni','subtitle'));l.addSpacing(6)
         self.cutoff=QTimeEdit(QTime.fromString(self.repo.get_setting('cutoff','04:00'),'HH:mm'));self.cutoff.setFixedWidth(92); self.cutoff.setDisplayFormat('HH:mm');self.cutoff.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setting_row(l,'Çalışma günü bitişi','Bu saatten önceki çalışma bir önceki güne yazılır.',self.cutoff,True)
-        self.autostart=Toggle('Windows ile Başlat'); self.autostart.setChecked(self.repo.get_setting('startup',False))
-        self.setting_row(l,'Windows ile başlat','Bilgisayar açılınca tepside hazır bekler.',self.autostart)
+        self.autostart=Toggle(startup_title()); self.autostart.setChecked(self.repo.get_setting('startup',False))
+        self.setting_row(l,startup_title(),'Bilgisayar açılınca '+('menü çubuğunda' if IS_MAC else 'tepside')+' hazır bekler.',self.autostart)
         self.mini_cb=Toggle('Pencere tepsideyken mini zamanlayıcıyı göster'); self._mini_enabled=bool(self.repo.get_setting('mini_timer',True)); self.mini_cb.setChecked(self._mini_enabled)
         self.setting_row(l,'Mini zamanlayıcı','Pencere tepsideyken köşede küçük bir sayaç gösterir.',self.mini_cb)
         self.target_notify=Toggle('Günlük hedef tamamlandığında bildir'); self.target_notify.setChecked(self.repo.get_setting('target_notifications',True))
@@ -987,6 +992,7 @@ class MainWindow(QMainWindow,PlannerMixin):
         self.setting_row(l,'Çalışma ve mola süresi','Önce aralıksız çalışma, sonra mola süresi (dakika).',times)
         self.load_break_settings()
         l.addSpacing(8);self.settings_status=label('Değişiklikler kendiliğinden kaydedilir.','rowhint');l.addWidget(self.settings_status);left.addWidget(f)
+        self.build_sync_panel(right)
         f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(0);l.addWidget(label('Kayıtlar','subtitle'));l.addSpacing(6)
         history=button('Aç  ›',lambda checked=False:self.show_page(3));history.setMinimumWidth(92)
         self.setting_row(l,'Geçmiş oturumlar','Kaydedilen bütün çalışma oturumlarını gör, düzelt, sil ya da elle kayıt ekle.',history,True)
@@ -999,7 +1005,7 @@ class MainWindow(QMainWindow,PlannerMixin):
         row=QHBoxLayout();row.setSpacing(8);row.addWidget(button('Şimdi Yedekle',self.manual_backup));row.addWidget(button('Yedekten Geri Yükle',self.restore_backup));row.addWidget(button('CSV Dışa Aktar',self.export_csv));row.addStretch();l.addLayout(row);right.addWidget(f)
         f,l=panel();l.setContentsMargins(20,16,20,16);about=QHBoxLayout();about.setSpacing(14);logo=label();logo.setPixmap(QIcon(str(asset_path('icon.svg'))).pixmap(44,44));about.addWidget(logo,0,Qt.AlignmentFlag.AlignTop)
         texts=QVBoxLayout();texts.setSpacing(3);texts.addWidget(label(f'Challenge 30 · {__version__}','subtitle'));data_label=label(f'Veriler yalnızca bu bilgisayarda saklanır; internet gerekmez.\n{self.repo.path}','rowhint');data_label.setWordWrap(True);texts.addWidget(data_label)
-        exit_label=label('X düğmesi uygulamayı sistem tepsisine küçültür. Tamamen kapatmak için tepsi simgesine sağ tıkla.','rowhint');exit_label.setWordWrap(True);texts.addWidget(exit_label);about.addLayout(texts,1);l.addLayout(about);right.addWidget(f)
+        exit_label=label('Kırmızı düğme pencereyi kapatır; uygulama menü çubuğunda çalışmaya devam eder. Tamamen kapatmak için menü çubuğundaki simgeden Tamamen Kapat\'ı seç.' if IS_MAC else 'X düğmesi uygulamayı sistem tepsisine küçültür. Tamamen kapatmak için tepsi simgesine sağ tıkla.','rowhint');exit_label.setWordWrap(True);texts.addWidget(exit_label);about.addLayout(texts,1);l.addLayout(about);right.addWidget(f)
         f,l=panel();l.setContentsMargins(20,16,20,16);l.setSpacing(8);l.addWidget(label('Sıfırdan başla','subtitle'))
         reset_note=label('Bütün hedefleri, çalışma kayıtlarını ve günleri siler; uygulama boş açılır. Silmeden önce eski verilerin bir yedeği yedek klasörüne kaydedilir.','rowhint');reset_note.setWordWrap(True);l.addWidget(reset_note)
         reset_row=QHBoxLayout();erase=button('Her Şeyi Sıfırla',self.reset_everything);erase.setObjectName('danger');reset_row.addWidget(erase);reset_row.addStretch();l.addLayout(reset_row);right.addWidget(f)
@@ -1299,7 +1305,7 @@ class MainWindow(QMainWindow,PlannerMixin):
         try:
             if not self.tray.isVisible() or self.repo.get_setting('tray_hint_shown',False):return
             self.repo.set_setting('tray_hint_shown',True)
-            self.notify('Challenge 30 arka planda çalışıyor','Pencere sistem tepsisine küçültüldü; zamanlayıcı devam ediyor. Tam çıkış için tepsi simgesine sağ tıklayıp Tamamen Kapat seçin.')
+            self.notify('Challenge 30 arka planda çalışıyor','Pencere menü çubuğuna küçültüldü; zamanlayıcı devam ediyor. Tam çıkış için menü çubuğundaki simgeden Tamamen Kapat\'ı seçin.' if IS_MAC else 'Pencere sistem tepsisine küçültüldü; zamanlayıcı devam ediyor. Tam çıkış için tepsi simgesine sağ tıklayıp Tamamen Kapat seçin.')
         except Exception:LOGGER.exception('Tepsi bilgilendirmesi gösterilemedi')
     def save_now(self):
         """Kapanma başlarken: ölçülen süre ve bekleyen ayar değişiklikleri hemen diske yazılır."""
@@ -1335,14 +1341,16 @@ class MainWindow(QMainWindow,PlannerMixin):
         return True
     def pause_timer(self):
         if self._timer_fault:self.retry_timer_recording();return
-        try:self.timer.pause();self.refresh()
+        try:self.timer.pause();self.refresh();self.sync_soon()
         except Exception as exc:
             self.pulse.stop();self._timer_fault=str(exc);self.update_timer()
             info(self,'Kayıt Hatası','Çalışma durduruldu. Kaydı Yeniden Dene düğmesiyle kayıt kontrolünü tamamlayın; ardından Devam Et ile çalışmayı başlatabilirsiniz.')
     def resume_timer(self):
         if self._timer_fault:self.retry_timer_recording();return
-        try:self.timer.resume();self.pulse.start();self.refresh()
-        except Exception as exc:info(self,'Başlatılamadı',str(exc))
+        def go():
+            try:self.timer.resume();self.pulse.start();self.refresh()
+            except Exception as exc:info(self,'Başlatılamadı',str(exc))
+        self.guard_start(go)
     def retry_timer_recording(self):
         try:
             self.timer.pause();self._timer_fault=None;self.pulse.start();self.refresh()
@@ -1350,6 +1358,10 @@ class MainWindow(QMainWindow,PlannerMixin):
             self.pulse.stop();self._timer_fault=str(exc);self.update_timer();info(self,'Kayıt Hatası','Kayıt hâlâ yapılamıyor. Zamanlayıcı yeniden başlatılmadı. Tekrar deneyin veya uygulamayı yeniden açın.')
     def start_pause(self):
         if self._timer_fault:self.retry_timer_recording();return
+        if self.timer.state=='running':return self.start_pause_now()
+        # Başka bilgisayarda zamanlayıcı çalışıyorsa önce onu durdurmak gerekir.
+        self.guard_start(self.start_pause_now)
+    def start_pause_now(self):
         try:
             if self.timer.state=='running':self.timer.pause()
             elif self.timer.state=='paused' and self.timer.challenge_id==self.timer_combo.currentData():self.timer.resume()
@@ -1358,12 +1370,13 @@ class MainWindow(QMainWindow,PlannerMixin):
                 if ident is None:raise ValueError('Zamanlayıcı için süre tabanlı bir hedef ekleyin.')
                 self.timer.start(ident,self.timer_note.text().strip())
             self.pulse.start();self.refresh()
+            if self.timer.state!='running':self.sync_soon()
         except Exception as exc:info(self,'Zamanlayıcı',str(exc))
     def stop_timer(self):
         if self._timer_fault:self.retry_timer_recording();return
         try:self.timer.stop()
         except Exception as exc:LOGGER.exception('Zamanlayıcı durdurulamadı');self.timer_failed(exc);return
-        self._chosen_goal=None;self.refresh()
+        self._chosen_goal=None;self.refresh();self.sync_soon()
     def switch_timer(self):
         if self._timer_fault:return
         if self.timer.state=='running' and self.timer_combo.currentData() is not None:
@@ -1533,6 +1546,9 @@ class MainWindow(QMainWindow,PlannerMixin):
         if self._timer_fault:
             self.timer_clock.setText(duration(int(self.timer.elapsed)));self.timer_status.setText('Kayıt durdu · Yeniden deneme gerekiyor');self.start_button.setText('Kaydı Yeniden Dene');self.stop_button.setEnabled(False);self.update_today();self.update_mini();return
         self.timer_clock.setText(duration(int(self.timer.elapsed))); self.timer_status.setText({'idle':'Başlamaya hazır','running':'Odak oturumu devam ediyor','paused':'Duraklatıldı · Kayıtlar güvende'}[self.timer.state])
+        remote=getattr(self,'_remote_timer',None)
+        if remote and self.timer.state!='running' and not getattr(self,'_takeover',None):
+            self.timer_status.setText(f"Zamanlayıcı {remote.get('name') or 'diğer bilgisayar'}'da çalışıyor · {remote.get('challenge') or ''}".rstrip(' ·'))
         if self.timer.state=='paused':
             why={'system_suspend':'Bilgisayar uykuya geçti','sampling_gap':'Uzun bir kesinti algılandı','clock_change':'Sistem saati değişti','interrupted':'Önceki oturum kurtarıldı','unit_change':'Hedefin birimi değişti','recording_error':'Kayıt sorunu yaşandı'}.get(self.timer.last_reason)
             if why:self.timer_status.setText(why+' · Devam Et ile sürdür')

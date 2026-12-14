@@ -1,0 +1,6 @@
+# Challenge 30 · 1.8.0
+
+- **Mac desteği:** veri klasörü `~/Library/Application Support/Challenge30`, "Mac açılınca başlat" (LaunchAgent), menü çubuğu metinleri. GitHub Actions (`.github/workflows/derle.yml`) sürüm etiketiyle Windows ve Mac (Apple Silicon) paketlerini derler, açılış denemesinden geçirir ve Release'e koyar.
+- **Google Drive senkronu** (`challenge30/sync.py`, Ayarlar → Senkron): her bilgisayar `Drive'ım/Challenge30 Senkron/cihazlar` içine yalnız kendi kopyasını ve durum dosyasını yazar (Drive'da çakışan dosya oluşmaz). Nesil numarası ve "neyin üzerine kuruldu" bilgisiyle daha yeni kopya alınır; iki taraf ayrı ayrı değiştiyse çalışma süreleri, elle girilen ilerlemeler, haftalık hedef günleri ve yeni görevler birleştirilir, aynı zaman iki kez sayılmaz. Almadan önce yedek (`yedekler/senkron`). Durum dosyası kopyadan önce inerse kopya beklenir. Cihaza özel ayarlar (açılışta başlatma, yedek klasörü) korunur.
+- **Tek zamanlayıcı:** zamanlayıcı kaydı hangi bilgisayara ait olduğunu bilir; diğer bilgisayarın oturumu kurtarılmaz. Başka bilgisayarda çalışan zamanlayıcı ekranda görünür; burada başlatmak "Buraya al" isteği gönderir, diğer bilgisayar oturumu kaydedip durdurur (cevap yoksa yine başlatılabilir; süreler sonra birleştirilir).
+- Zamanlayıcı çalışırken dakikada bir, durunca birkaç saniye içinde, kapanışta ve uyku öncesinde gönderilir.

@@ -1025,3 +1025,42 @@ def test_banner_small_fall_is_a_note_not_an_overlapping_ring(qt_app):
     assert not image.isNull()
     banner.set_climb(1, 30, fell_from=6)
     assert not banner.grab().isNull()
+
+
+def test_sync_panel_connects_publishes_and_blocks_a_second_running_timer(desktop, tmp_path, monkeypatch):
+    from challenge30.sync import FOLDER_NAME, SyncEngine
+    from challenge30.ui import sync_ui
+    window, repo, clocks, notices = desktop
+    monkeypatch.setattr(sync_ui, "drive_candidates", lambda: [])          # gerçek Drive'a asla dokunma
+    monkeypatch.setattr(sync_ui, "confirm", lambda *args: True)
+    monkeypatch.setattr(sync_ui, "info", lambda parent, title, text: notices.append((title, text)))
+    (tmp_path / "win-data").mkdir()
+    (tmp_path / "mac-data").mkdir()
+    drive = tmp_path / "Drive"
+    drive.mkdir()
+    engine = SyncEngine(repo, tmp_path / "win-data", "1.8.0")
+    window.init_sync(engine)
+    window.sync_timer.stop()
+    window.show_page(4)
+    assert window.sync_connect_button.isVisibleTo(window) and "Kapalı" in window.sync_status.text()
+    window.connect_drive(folder=drive)
+    assert engine.enabled and engine.gen == 1 and engine.folder == drive / FOLDER_NAME
+    assert any(title == "Senkron Açık" for title, _ in notices)
+    assert "Açık" in window.sync_status.text() and window.sync_now_button.isVisibleTo(window)
+    # İkinci bilgisayar aynı verileri alır.
+    other_repo = Repository(tmp_path / "mac.sqlite3")
+    other = SyncEngine(other_repo, tmp_path / "mac-data", "1.8.0")
+    other.connect(drive)
+    assert other.poll()["adopted"]
+    assert [c["name"] for c in other_repo.list_challenges()] == [c["name"] for c in repo.list_challenges()]
+    # Mac'te zamanlayıcı çalışıyor: burada başlatmak önce onu durdurmayı ister; hayır denirse başlamaz.
+    other.heartbeat({"state": "running", "challenge": "Kodlama"})
+    window.sync_step()
+    window.update_timer()
+    assert window._remote_timer and "çalışıyor" in window.timer_status.text()
+    asked = []
+    monkeypatch.setattr(sync_ui, "confirm", lambda *args: asked.append(args[2]) or False)
+    window.start_pause()
+    assert window.timer.state == "idle" and asked and "Kodlama" in asked[0]
+    other_repo.close()
+    assert notices[-1][0] == "Senkron Açık"
