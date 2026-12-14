@@ -177,25 +177,25 @@ def prepare(package: Path, target: Path, pid: int, work: Path | None = None,
         source = unpacked / "Challenge30"
         if not (source / "Challenge30.exe").is_file():
             raise ValueError("Pakette Challenge30.exe bulunamadı.")
-        script = work / "guncelle.cmd"
+        # PowerShell: Wait-Process ile uygulamanın kapanmasını bekler (cmd'deki tasklist | find gibi
+        # boru gerektirmez; 1.9.1'de find.exe klavye bekleyip takılmıştı). Pencere açılmaz.
+        def quoted(path: Path) -> str:
+            return "'" + str(path).replace("'", "''") + "'"
+        script = work / "guncelle.ps1"
         script.write_text("\r\n".join([
-            "@echo off",
-            "setlocal",
-            f'set "LOG={log}"',
-            "echo Challenge 30 guncellemesi > \"%LOG%\"",
-            ":bekle",
-            f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul',
-            "if not errorlevel 1 (",
-            "  timeout /t 1 /nobreak >nul",
-            "  goto bekle",
-            ")",
+            "$ErrorActionPreference = 'Continue'",
+            f"$log = {quoted(log)}",
+            "'Challenge 30 guncellemesi' | Out-File -FilePath $log -Encoding utf8",
+            f"try {{ Wait-Process -Id {int(pid)} -Timeout 180 -ErrorAction Stop }} catch {{ }}",
+            "Start-Sleep -Seconds 1",
             # /MIR: kurulum klasörü yeni paketin aynısı olur (yalnız uygulama dosyaları; veriler başka yerde).
-            f'robocopy "{source}" "{target}" /MIR /R:5 /W:1 /NP >> "%LOG%" 2>&1',
-            "if errorlevel 8 (echo HATA >> \"%LOG%\") else (echo BASARILI >> \"%LOG%\")",
-            f'start "" "{target / "Challenge30.exe"}"',
-            "exit /b 0",
-        ]) + "\r\n", encoding="utf-8")
-        return ["cmd.exe", "/c", str(script)]
+            f"& robocopy {quoted(source)} {quoted(target)} /MIR /R:5 /W:1 /NP /NJH /NJS | Out-File -FilePath $log -Append -Encoding utf8",
+            "if ($LASTEXITCODE -ge 8) { 'HATA' | Out-File -FilePath $log -Append -Encoding utf8 }"
+            " else { 'BASARILI' | Out-File -FilePath $log -Append -Encoding utf8 }",
+            f"Start-Process -FilePath {quoted(target / 'Challenge30.exe')}",
+        ]) + "\r\n", encoding="utf-8-sig")
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-WindowStyle", "Hidden", "-File", str(script)]
     if system == "Darwin":
         script = work / "guncelle.sh"
         script.write_text("\n".join([
@@ -220,8 +220,11 @@ def prepare(package: Path, target: Path, pid: int, work: Path | None = None,
 def launch(command: list[str]) -> None:
     """Betiği uygulamadan bağımsız başlatır (uygulama kapanınca çalışmaya devam eder)."""
     if os.name == "nt":
-        flags = 0x00000008 | 0x00000200 | 0x08000000      # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
-        subprocess.Popen(command, creationflags=flags, close_fds=True)
+        # Gizli bir konsol (NO_WINDOW) alt komutlara da geçer; DETACHED olursa robocopy gibi
+        # komutlar kendi görünür penceresini açar. NEW_PROCESS_GROUP: uygulama kapanınca sürer.
+        flags = 0x00000200 | 0x08000000
+        subprocess.Popen(command, creationflags=flags, close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         subprocess.Popen(command, start_new_session=True, close_fds=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

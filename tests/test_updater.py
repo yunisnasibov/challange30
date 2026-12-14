@@ -83,9 +83,10 @@ def test_windows_script_waits_mirrors_and_restarts(tmp_path):
     package.write_bytes(make_zip({"Challenge30/Challenge30.exe": b"exe", "Challenge30/_internal/a.dll": b"x"}))
     target = tmp_path / "kurulum"
     command = updater.prepare(package, target, 4242, work=tmp_path / "is", system="Windows")
-    script = Path(command[-1]).read_text(encoding="utf-8")
-    assert command[:2] == ["cmd.exe", "/c"]
-    assert 'PID eq 4242' in script and "/MIR" in script and str(target / "Challenge30.exe") in script
+    script = Path(command[-1]).read_text(encoding="utf-8-sig")
+    assert command[0] == "powershell.exe" and "-File" in command and "Hidden" in command
+    assert "Wait-Process -Id 4242" in script and "/MIR" in script and str(target / "Challenge30.exe") in script
+    assert "find" not in script.lower().replace("findstr", "")          # boru/klavye bekleyen komut yok
     assert (tmp_path / "is" / "yeni" / "Challenge30" / "Challenge30.exe").is_file()
     broken = tmp_path / "bos.zip"
     broken.write_bytes(make_zip({"baska/dosya.txt": b"x"}))
