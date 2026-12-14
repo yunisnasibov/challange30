@@ -1079,6 +1079,9 @@ class MainWindow(QMainWindow,PlannerMixin):
         for name,b in self.account_buttons.items():b.setChecked(name==key)
         spans=[g['windows'][key] for g in data['goals'] if g['windows'][key]['target']>0]
         self.account_note.setText({'week':'Pazartesiden pazara bu hafta. Yarıda bırakıp yeniden başlattığın dönemin günleri sayılmaz.','month':'Ayın 1’inden sonuna bu ay. Yarıda bırakıp yeniden başlattığın dönemin günleri sayılmaz.','period':'Hedefi başlattığın günden itibaren 30 gün. Dağ, telafi ve kartlardaki “geride / birikim” etiketi bu hesaba bağlıdır.','year':'1 Ocak’tan bugüne tam kayıt: yarıda bıraktığın dönemlerin günleri de dahil.'}[key])
+        projected=[g['windows'][key]['projected_from'] for g in data['goals'] if g['windows'][key].get('projected_from')]
+        if projected:
+            first=min(projected);self.account_note.setText(self.account_note.text()+f" Dönemin son günü {(first-timedelta(days=1)).day} {MONTHS[(first-timedelta(days=1)).month-1]}; sonrası şimdiki plan aynen sürerse diye sayılır.")
         self.account_range.setText(f"{min(w['start'] for w in spans):%d.%m.%Y} – {max(w['end'] for w in spans):%d.%m.%Y}" if spans else '')
         if totals and totals['goals']:
             text,tone=self.difference_text(totals['difference'],'seconds')
@@ -1147,6 +1150,7 @@ class MainWindow(QMainWindow,PlannerMixin):
             if w['forecast'] is not None and w['average'] and w['elapsed_days']>=3:details.append(f"Şimdiki ortalamanla sonunda: {quantity(w['forecast'],unit)}")
             if w['catch_up'] and unit!='check':details.append(f"Açığı kapatmak için günde +{extra_text(w['catch_up'],unit)}")
             if key=='period' and goal['carried']>0:details.append(f"Önceki dönemden taşınan birikim: {quantity(goal['carried'],unit)}")
+            if w.get('projected_from'):details.append(f"{w['projected_from'].day} {MONTHS[w['projected_from'].month-1]} ve sonrası: şimdiki plan aynen sürerse diye sayıldı")
             card.setToolTip('\n'.join(details))
             self.account_layout.addWidget(card,index//columns,index%columns)
         for column in range(4):self.account_layout.setColumnStretch(column,1 if column<columns else 0)

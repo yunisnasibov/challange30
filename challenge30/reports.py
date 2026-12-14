@@ -497,6 +497,18 @@ class StatsService:
         calculation.credits()
         closed = calculation.closed
 
+        # Her hedefin en son planı: son dönemin son günü, çalışma günleri ve günlük miktarı.
+        latest_plan = {}
+        for cid, rows in periods.items():
+            if not rows:
+                continue
+            final = max(rows, key=lambda p: (_date(p["end_date"]), p["id"]))
+            last = _date(final["end_date"])
+            goal = calculation.goals.get((cid, last))
+            if goal and goal["active"]:
+                latest_plan[(cid, goal["unit"])] = {"last": last, "weekdays": set(final["weekdays"]),
+                                                    "target": float(goal["target"])}
+
         def window(cid, unit, start, end, period_id=None):
             target = due = done = counted = 0.0
             elapsed = days_left = 0
@@ -531,6 +543,20 @@ class StatsService:
                     else:
                         days_left += wanted > 0
                 day += timedelta(days=1)
+            # Hafta, ay ve yıl dönemin bittiği günde kesilmez: son plan (günler ve miktar)
+            # aralığın sonuna kadar aynen sürüyormuş gibi sayılır. Yalnız gelecek günler;
+            # geçmişte planı olmayan günler borç yazılmaz.
+            projected_from = None
+            plan = latest_plan.get((cid, unit))
+            if period_id is None and plan and end > max(today, plan["last"]):
+                day = max(start, plan["last"] + timedelta(days=1), today + timedelta(days=1))
+                projected_from = day
+                while day <= end:
+                    if day.weekday() in plan["weekdays"]:
+                        target += plan["target"]
+                        days_left += 1
+                    day += timedelta(days=1)
+                plan_end = end
             average = counted / elapsed if elapsed else None
             forecast = None
             if average is not None:
@@ -539,7 +565,8 @@ class StatsService:
             remaining = max(0.0, target - done)
             difference = done - due
             # Planın bittiği gün: aralık (ör. ay) dönemden uzunsa sonrası için hedef yoktur.
-            return {"start": start, "end": end, "plan_end": plan_end, "target": target, "due": due, "done": done,
+            return {"start": start, "end": end, "plan_end": plan_end, "projected_from": projected_from,
+                    "target": target, "due": due, "done": done,
                     "difference": difference, "remaining": remaining, "days_left": days_left,
                     "elapsed_days": elapsed, "average": average, "forecast": forecast,
                     "pace_needed": remaining / days_left if days_left and remaining > 0 else None,

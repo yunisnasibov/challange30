@@ -1,7 +1,7 @@
 """Qt checks for the 1.3 interface: goal cards, the climb banner, week strip and mini timer."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 import os
 import sys
 
@@ -680,6 +680,12 @@ def test_cards_account_page_and_mountain_follow_debt_surplus_and_make_up(desktop
     for key in ("week", "month", "year"):
         window.set_account_window(key)
         assert window.account_layout.count() == 2
+    # Yıl, dönemin bittiği günde kesilmez: kartlar yıl sonuna kadar, plan aynen sürerse diye sayar.
+    texts = [item.text() for item in window.account_layout.itemAt(0).widget().findChildren(QLabel)]
+    assert "Yıl sonuna kadar" in texts
+    if today + timedelta(days=26) < date(today.year, 12, 31):
+        assert "plan aynen sürerse" in window.account_note.text()
+        assert "plan aynen sürerse" in window.account_layout.itemAt(0).widget().toolTip()
     # Bugün fazladan çalışınca açık kapanır: eksik günler dolar ve dağda adım olur.
     repo.add_entry(work, today, 3600 + 5400)
     repo.add_entry(read, today, 1800)

@@ -480,7 +480,12 @@ def test_accounts_compare_what_was_due_with_what_was_done(repo):
     # Açık, dönemin kalan çalışma günlerine (bugün dahil 23 gün) yayılır.
     assert period["days_left"] == 23 and goal["suggestion"] == pytest.approx(10800 / 23)
     year = goal["windows"]["year"]
-    assert (year["start"], year["end"]) == (start, date(2026, 12, 31)) and year["target"] == 26 * 7200
+    # Yıl dönemle kesilmez: dönemden sonrası aynı plan (pazartesi-cumartesi, 2 sa) sürerse diye sayılır.
+    later = [start + timedelta(days=n) for n in range(30, (date(2026, 12, 31) - start).days + 1)]
+    assert (year["start"], year["end"]) == (start, date(2026, 12, 31))
+    assert year["target"] == 26 * 7200 + 7200 * sum(1 for d in later if d.weekday() < 6)
+    assert year["projected_from"] == start + timedelta(days=30) and year["plan_end"] == date(2026, 12, 31)
+    assert period["projected_from"] is None
     totals = result["totals"]["week"]
     assert totals["goals"] == 1 and totals["difference"] == -10800 and totals["target"] == 6 * 7200
     assert result["last_week"] is None                        # önceki hafta hedef yoktu
