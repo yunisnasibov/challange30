@@ -131,6 +131,12 @@ class PowerFilter(QAbstractNativeEventFilter):
             except Exception:LOGGER.exception('Güç olayı işlenemedi')
         return False,0
 
+def tray_icon(fallback):
+    # macOS menu bar wants a one-colour template image that the system tints for light/dark bars.
+    if sys.platform!='darwin':return fallback
+    icon=QIcon();icon.addFile(str(asset_path('tray-mac.png')));icon.addFile(str(asset_path('tray-mac@2x.png')));icon.setIsMask(True)
+    return icon
+
 class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
     def __init__(self,repo,tray_start=False,sync=None,auto_update=None):
         super().__init__(); self.repo=repo; self.workday=WorkdayService(repo); self.stats=StatsService(repo)
@@ -138,7 +144,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
         self._tasks=[]; self._report_tasks=[]; self._report_generation=0; self._history_tasks=[]; self._history_generation=0; self._quitting=False; self._tick_count=0; self._notified=set(); self._end_notified=None;self._timer_fault=None
         self._card_live={};self._maintenance_day=None;self._maintenance_due=True;self._maintenance_retry=0.0;self._tray_tip='Challenge 30'
         self.sync=None;self._remote_timer=None;self._takeover=None;self._update=None;self._update_job=None;self._update_target=None;self._goal_cards={};self._climb=None;self.mini=None;self._hidden_to_tray=False;self._mini_enabled=True
-        self.setWindowTitle('Challenge 30'); self.setWindowIcon(QIcon(str(asset_path('icon-mac.svg' if sys.platform=='darwin' else 'icon.svg'))))
+        self.setWindowTitle('Challenge 30'); self.setWindowIcon(QIcon(str(asset_path('icon-mac.png' if sys.platform=='darwin' else 'icon.svg'))))
         self.resize(1500,960); self.setMinimumSize(960,600)
         self._signatures={};self._celebrated=set();self._celebration_ready=False
         self._accounts=None;self._credits={};self._account_window='month';self._week_notice=None
@@ -1294,7 +1300,7 @@ class MainWindow(QMainWindow,PlannerMixin,SyncMixin,UpdateMixin):
             except Exception as exc:info(self,'CSV Kaydedilemedi',str(exc))
 
     def build_tray(self):
-        self.tray=QSystemTrayIcon(self.windowIcon(),self); self.tray.setToolTip('Challenge 30'); menu=QMenu(self)
+        self.tray=QSystemTrayIcon(tray_icon(self.windowIcon()),self); self.tray.setToolTip('Challenge 30'); menu=QMenu(self)
         for text,callback in [('Uygulamayı Aç',self.show_normal),('Duraklat',self.pause_timer),('Devam Et',self.resume_timer),('Tamamen Kapat',self.quit_app)]:
             action=QAction(text,self); action.triggered.connect(callback); menu.addAction(action)
         self.tray.setContextMenu(menu); self.tray.activated.connect(lambda reason:self.show_normal() if reason==QSystemTrayIcon.ActivationReason.DoubleClick else None)
