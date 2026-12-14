@@ -62,7 +62,7 @@ class UpdateMixin:
             try:
                 job['result'] = work()
             except Exception as exc:          # ağ yok, GitHub cevap vermedi...
-                LOGGER.warning('Güncelleme işi başarısız: %s', exc)
+                LOGGER.warning('Güncelleme işi başarısız: %s', exc, exc_info=True)
                 job['error'] = str(exc) or exc.__class__.__name__
             finally:
                 job['done'] = True

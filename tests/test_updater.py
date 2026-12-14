@@ -102,3 +102,36 @@ def test_mac_script_swaps_the_app_and_rolls_back_on_failure(tmp_path):
     assert command[0] == "/bin/sh"
     assert "kill -0 77" in script and "ditto -x -k" in script and f'mv "{target}.eski" "{target}"' in script
     assert f'/usr/bin/open "{target}"' in script
+
+
+def test_python_connection_failure_falls_back_to_system_curl(monkeypatch):
+    calls = []
+
+    def broken(request, timeout):
+        raise FileNotFoundError(2, "No such file or directory")
+    monkeypatch.setattr(updater.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(updater, "_curl", lambda args, timeout: calls.append(args) or b'{"tag_name": "v2.0.0", "assets": []}')
+    assert updater._fetch_json(updater.LATEST_URL)["tag_name"] == "v2.0.0"
+    assert calls and calls[0][-1] == updater.LATEST_URL
+
+    def curl_fails(args, timeout):
+        raise OSError("curl 6: bağlantı yok")
+    monkeypatch.setattr(updater, "_curl", curl_fails)
+    with pytest.raises(OSError, match="curl 6"):
+        updater._fetch_json(updater.LATEST_URL)
+
+
+def test_download_falls_back_to_curl_and_still_verifies(monkeypatch, tmp_path):
+    data = make_zip({"Challenge30/Challenge30.exe": b"exe"})
+
+    def broken(request, timeout):
+        raise OSError(2, "No such file or directory")
+    monkeypatch.setattr(updater.urllib.request, "urlopen", broken)
+
+    def curl(args, timeout):
+        Path(args[1]).write_bytes(data)
+        return b""
+    monkeypatch.setattr(updater, "_curl", curl)
+    path = updater.download({"name": "w.zip", "url": "https://example.invalid/w.zip", "size": len(data)}, tmp_path,
+                            opener=updater.urllib.request.urlopen)
+    assert path.read_bytes() == data
