@@ -1,4 +1,4 @@
-"""The 30-step climb: full, made-up and rest days go up, partial days stay, empty days go back."""
+"""The climb: full and made-up days go up, partial days a share, rest days stay, empty days go back."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
@@ -169,7 +169,7 @@ def test_a_new_period_keeps_the_saved_surplus_but_not_the_old_gaps(world):
     assert carried["carried"] == 1200 and carried["balance"] == 1200
 
 
-def test_rest_days_are_a_step_and_todays_finished_goal_counts(world):
+def test_rest_days_stay_and_the_summit_is_the_working_days(world):
     repo, stats, on = world
     work = repo.add_challenge("Hafta içi", "seconds", 600, START, weekdays=[0, 1, 2, 3, 4])
     for index in (0, 1, 2, 3, 4, 7):
@@ -177,13 +177,26 @@ def test_rest_days_are_a_step_and_todays_finished_goal_counts(world):
     on(7)
     result = stats.climb()
     assert outcomes(result) == ["up"] * 5 + ["rest", "rest", "up"]
-    # Dinlenme günü planın parçasıdır: adım sayılır, yoksa zirveye hiç çıkılamazdı.
-    assert result["position"] == 8 and result["pace"] == 8
-    assert [d["delta"] for d in result["days"]] == [1] * 8
+    # Dinlenme günü adım değildir: yerinde kalınır. Zirve 30 gündeki çalışma günü kadardır
+    # (2-31 Mart, pazartesi-cuma: 22 gün).
+    assert result["position"] == 6 and result["pace"] == 6 and result["total"] == 22
+    assert [d["delta"] for d in result["days"]] == [1] * 5 + [0, 0] + [1]
     on(8)
     result = stats.climb()
-    assert outcomes(result)[-1] == "open" and result["position"] == 8
-    assert result["reachable"] == CLIMB_STEPS and result["forecast"] == CLIMB_STEPS
+    assert outcomes(result)[-1] == "open" and result["position"] == 6
+    assert result["days_left"] == 16                            # bugün + kalan 15 iş günü
+    assert result["reachable"] == 22 and result["forecast"] == 22 and result["makeup_days"] == 0
+
+
+def test_resting_weekend_after_a_bad_week_does_not_lift_the_climber(world):
+    repo, stats, on = world
+    work = repo.add_challenge("Hafta içi", "seconds", 600, START, weekdays=[0, 1, 2, 3, 4])
+    for index in (0, 1, 2):
+        repo.add_entry(work, START + timedelta(days=index), 600)
+    on(7)                                                       # perşembe-cuma boş, hafta sonu dinlenme
+    result = stats.climb()
+    assert outcomes(result) == ["up", "up", "up", "down", "down", "rest", "rest", "open"]
+    assert result["position"] == 1
 
 
 def test_closed_unfinished_day_counts_immediately(world):

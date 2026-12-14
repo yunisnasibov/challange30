@@ -133,3 +133,27 @@ def test_deleting_a_goal_with_timer_sessions_removes_their_allocations(repo, tmp
     # Veri dosyası silmeden sonra da doğrulanabilir (yedekten geri yükleme bunu kullanır).
     repo.close()
     Repository(tmp_path / "challenge.sqlite3").close()
+
+
+def test_adding_working_days_later_does_not_drop_the_climber_for_past_days(repo):
+    from challenge30.reports import StatsService
+    now = today(repo)
+    start = now - timedelta(days=now.weekday() + 7)              # geçen haftanın pazartesisi
+    cid = repo.add_challenge("Hafta içi", "seconds", 600, start, [0, 1, 2, 3, 4])
+    for n in range(5):
+        repo.add_entry(cid, start + timedelta(days=n), 600)
+    stats = StatsService(repo)
+    before = stats.climb(as_of=now)
+    assert before["position"] == 5 and [d["outcome"] for d in before["days"][5:7]] == ["rest", "rest"]
+    repo.edit_challenge(cid, weekdays=[0, 1, 2, 3, 4, 5])        # cumartesi de çalışma günü
+    after = stats.climb(as_of=now)
+    saturday = after["days"][5]
+    # Planda yoktu: Hesap'ta eksik görünür ama dağda geri düşürmez.
+    assert saturday["outcome"] == "stay" and saturday["delta"] == 0 and saturday["planned_later"]
+    assert after["days"][6]["outcome"] == "rest" and after["position"] == 5
+    assert after["total"] == before["total"] + sum(1 for n in range(30) if (start + timedelta(days=n)).weekday() == 5)
+    # Gün çıkarınca zirve küçülür; o günlerdeki çalışma yine sayılmaz, cezası da kalkar.
+    repo.edit_challenge(cid, weekdays=[0, 1, 2, 3])
+    fewer = stats.climb(as_of=now)
+    assert fewer["total"] == sum(1 for n in range(30) if (start + timedelta(days=n)).weekday() < 4)
+    assert [d["outcome"] for d in fewer["days"][4:7]] == ["rest", "rest", "rest"]

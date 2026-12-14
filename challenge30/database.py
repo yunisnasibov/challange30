@@ -83,6 +83,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
+CREATE TABLE IF NOT EXISTS plan_added_days (
+    challenge_id INTEGER NOT NULL,
+    work_date TEXT NOT NULL,
+    PRIMARY KEY(challenge_id, work_date)
+);
 """
 TASK_CATEGORIES = ("ders", "is", "kisisel")
 
@@ -345,6 +350,11 @@ class Repository:
                     goal_target = target if {"target", "unit"}.intersection(fields) else goal["target"]
                     goal_unit = updated["unit"] if "unit" in fields else goal["unit"]
                     rest = int(goal_date.weekday() not in days) if "weekdays" in fields else goal["rest"]
+                    if whole and goal["rest"] and not rest and goal_date < today:
+                        # Geçmiş bir dinlenme günü plan değişikliğiyle çalışma günü oldu: dağ bunu
+                        # ceza olarak saymaz (Hesap'ta eksik görünür, dağda adım düşmez).
+                        self.conn.execute("INSERT OR IGNORE INTO plan_added_days(challenge_id,work_date) VALUES(?,?)",
+                                          (challenge_id, goal["work_date"]))
                     if not whole and (goal_target, goal_unit, rest) != (goal["target"], goal["unit"], goal["rest"]):
                         self._editable(goal_date)
                     self.conn.execute("UPDATE daily_goals SET target=?,unit=?,rest=? WHERE challenge_id=? AND work_date=?",
@@ -356,6 +366,12 @@ class Repository:
                                   (period["id"], start.isoformat(), target, updated["unit"], json.dumps(days)))
                 if "weekdays" in fields:
                     self.conn.execute("UPDATE periods SET weekdays=? WHERE id=?", (json.dumps(days), period["id"]))
+
+    def plan_added_days(self) -> set[tuple[int, date]]:
+        """(hedef, gün): plan değişikliğiyle sonradan çalışma günü olmuş geçmiş dinlenme günleri."""
+        with self.lock:
+            rows = self.conn.execute("SELECT challenge_id, work_date FROM plan_added_days").fetchall()
+        return {(int(r[0]), as_date(r[1])) for r in rows}
 
     def apply_plans_to_whole_periods(self, today: date | str) -> int:
         """One-time move to the rule "a plan change covers the whole period".
@@ -407,7 +423,7 @@ class Repository:
             self._require_challenge(challenge_id)
             self.conn.execute("DELETE FROM session_allocations WHERE session_id IN "
                               "(SELECT id FROM sessions WHERE challenge_id=?)", (challenge_id,))
-            for table in ("sessions", "manual_entries", "notes", "daily_goals", "challenge_archives"):
+            for table in ("sessions", "manual_entries", "notes", "daily_goals", "challenge_archives", "plan_added_days"):
                 self.conn.execute(f"DELETE FROM {table} WHERE challenge_id=?", (challenge_id,))
             self.conn.execute("DELETE FROM goal_versions WHERE period_id IN (SELECT id FROM periods WHERE challenge_id=?)",
                               (challenge_id,))
@@ -985,7 +1001,7 @@ class Repository:
         with self.transaction():
             for table in ("session_allocations", "sessions", "manual_entries", "notes", "closure_events",
                           "closures", "daily_goals", "goal_versions", "challenge_archives", "periods",
-                          "challenges", "habit_days", "habits", "tasks"):
+                          "challenges", "habit_days", "habits", "tasks", "plan_added_days"):
                 self.conn.execute(f"DELETE FROM {table}")
             self.conn.execute("DELETE FROM settings WHERE key IN ('timer_state','logical_day_cursor')")
         self.reclaim_space()
