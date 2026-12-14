@@ -52,6 +52,10 @@ jobs:
             zip: Challenge30-Mac.zip
           - runner: macos-15-intel
             zip: Challenge30-Mac-Intel.zip
+    # Release Windows paketiyle hemen çıkar; Mac paketleri hazır oldukça ona eklenir
+    # (Apple Silicon makine sırası uzun sürse de güncelleme beklemez).
+    needs: [release]
+    if: always() && needs.release.result == 'success'
     runs-on: ${{ matrix.runner }}
     continue-on-error: true
     timeout-minutes: 40
@@ -72,27 +76,23 @@ jobs:
           QT_QPA_PLATFORM=offscreen dist/Challenge30.app/Contents/MacOS/Challenge30 --data-dir "$RUNNER_TEMP/smoke" --smoke-test
       - name: Paketle
         run: ditto -c -k --keepParent dist/Challenge30.app ${{ matrix.zip }}
-      - uses: actions/upload-artifact@v4
+      - uses: softprops/action-gh-release@v2
         with:
-          name: ${{ matrix.runner }}
-          path: ${{ matrix.zip }}
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          files: ${{ matrix.zip }}
 
   release:
-    if: always() && needs.windows.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
-    needs: [windows, mac]
+    if: needs.windows.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    needs: [windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: windows
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          files: |
-            Challenge30-Windows.zip
-            Challenge30-Mac.zip
-            Challenge30-Mac-Intel.zip
-          fail_on_unmatched_files: false
+          files: Challenge30-Windows.zip
           make_latest: true
           body: |
             **Windows:** Challenge30-Windows.zip → ayıkla → `Challenge30.exe`.
