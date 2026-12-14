@@ -42,13 +42,14 @@ jobs:
           path: Challenge30-Windows.zip
 
   mac:
+    # Apple Silicon: macos-latest kuyruğu çok doluydu (1.9.5 üç kez sıra bulamadı), macos-26 kullanılır.
     # Apple Silicon makineleri bazen dolu olur; Intel paketi de M1/M2/M3'te (Rosetta ile) çalışır.
     # Biri sıra bulamazsa diğeri yine Release'e girer.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-latest
+          - runner: macos-26
             zip: Challenge30-Mac.zip
           - runner: macos-15-intel
             zip: Challenge30-Mac-Intel.zip
