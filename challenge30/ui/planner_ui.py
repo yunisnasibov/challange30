@@ -5,6 +5,7 @@ ve Hesap'ı etkilemez; görevler de ayrı durur.
 """
 from __future__ import annotations
 
+import sqlite3
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QDate, QTime, Qt
@@ -744,7 +745,10 @@ class PlannerMixin:
         """Son gün sabahı (08:00'den sonra ilk fırsatta) ve saatli görevlerde 1 saat önce bildirim."""
         now = datetime.now()
         today = now.date()
-        sent = self.repo.get_setting('task_reminders') or {}
+        try:
+            sent = self.repo.get_setting('task_reminders') or {}
+        except sqlite3.ProgrammingError:
+            return          # veri dosyası kapandı (uygulama kapanırken gecikmeli çağrı): yapacak iş yok
         if not isinstance(sent, dict) or sent.get('date') != today.isoformat():
             sent = {'date': today.isoformat(), 'keys': []}
         keys = set(sent.get('keys', []))
